@@ -51,6 +51,14 @@ fi
 if [ "$1" = "-n" ] && [ "$2" = "argocd" ] && [ "$3" = "get" ]; then
   exit 0
 fi
+# Hook Jobs still carry ArgoCD's hook-finalizer after the Application is gone.
+if [ "$1" = "-n" ] && [ "$2" = "lab-environment" ] && [ "$3" = "get" ] && [ "$4" = "jobs" ]; then
+  state "ns:lab-environment" || printf 'job.batch/db-init\n'
+  exit 0
+fi
+if [ "$1" = "-n" ] && [ "$2" = "lab-environment" ] && [ "$3" = "patch" ]; then
+  exit 0
+fi
 # Deletes record their targets so later reads behave like the real cluster.
 if [ "$1" = "delete" ] && [ "$2" = "namespace" ]; then
   echo "ns:$3" >> "$STATE"; exit 0
@@ -114,10 +122,11 @@ echo "== demo-down tears down in order =="
 run_case
 check "demo-down --yes succeeds" 0 "$DEMO/demo-down" --yes
 has "$WORK/out" "lab down"
-assert_true "appset, app, namespace, PVs deleted in that order" \
+assert_true "appset, app, hook finalizer, namespace, PVs in that order" \
   "$(order_ok "$CALLS" \
       'delete -f .*lab-lanes-appset.yaml' \
       'delete -f .*argocd-app.yaml' \
+      'patch job.batch/db-init' \
       'delete namespace lab-environment' \
       'delete pv lab-environment-postgres' && echo true || echo false)"
 

@@ -15,6 +15,15 @@
 
 kubectl delete -f "$DEMO_DIR/lab-lanes-appset.yaml" --ignore-not-found
 kubectl delete -f "$DEMO_DIR/argocd-app.yaml" --ignore-not-found
+
+# ArgoCD puts argocd.argoproj.io/hook-finalizer on hook Jobs and removes it
+# when the operation ends. A failed or interrupted sync plus a deleted
+# Application leaves it behind, and then the namespace never finishes
+# terminating — clear it while the namespace still exists.
+for j in $(kubectl -n "$NS" get jobs -o name 2>/dev/null || true); do
+  kubectl -n "$NS" patch "$j" --type=merge -p '{"metadata":{"finalizers":null}}'
+done
+
 kubectl delete namespace "$NS" --ignore-not-found --timeout=300s
 kubectl delete pv lab-environment-postgres lab-environment-consul-data \
   --ignore-not-found --timeout=120s

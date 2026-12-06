@@ -266,7 +266,9 @@ Take it down:
 k3s/apps/lab-environment/demo/demo-down --yes
 ```
 
-It deletes the ApplicationSet and Application, the namespace, then the two
+It deletes the ApplicationSet and Application, clears ArgoCD's
+`hook-finalizer` from any leftover hook Job (a failed sync otherwise keeps
+the namespace `Terminating`), then the namespace, then the two
 static PVs `lab-environment-postgres` and `lab-environment-consul-data`. The
 PV objects **must** be deleted: deleting the namespace leaves them
 `Released`, and a `Released` PV never rebinds, so the next `demo-up` would
