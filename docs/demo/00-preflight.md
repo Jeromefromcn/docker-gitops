@@ -5,11 +5,16 @@ Start from a known-good lab so every later failure belongs to a scenario.
 
 ## Preconditions
 On vps_oracle, repo root (`~/jerome/docker-gitops`), kubectl context `default`.
+The lab is off by default; this page brings it up.
 
 ## Commands
 ```bash
 # Bring the checkout up to date with origin/main
 git pull --ff-only origin main
+
+# Bring the lab up; expect "lab up" (applies the two demo manifests and waits
+# for ArgoCD, the five Deployments and the API)
+k3s/apps/lab-environment/demo/demo-up
 
 # Verify the lab baseline; expect "baseline OK"
 k3s/apps/lab-environment/demo/demo-baseline
@@ -22,8 +27,9 @@ argocd app list --core | grep -E 'lab-environment|sealed-secrets|kube-state-metr
 ```
 
 ## Expected result
-`baseline OK`; only the header line from the pod filter; the three apps
-`Synced  Healthy`.
+`lab up`; `baseline OK`; only the header line from the pod filter; the three
+apps `Synced  Healthy`. Nothing pages while the lab is off: the host
+monitoring stack's `Lab API Down` probe is gated on the namespace existing.
 
 ## Open the views
 Every scenario is shown in these tools, so log in to each now:

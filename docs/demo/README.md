@@ -9,6 +9,9 @@ shown as it happens in the platform's own tools — ArgoCD, Grafana, Loki,
 Jaeger, ztunnel's log, Kubernetes — not in the app's own logs alone, and
 not in a summary a script collected.
 
+The lab is off by default: [00 — Preflight](00-preflight.md) brings it up
+with `k3s/apps/lab-environment/demo/demo-up`.
+
 This directory describes **current state**: when the lab changes, the pages
 change with it.
 

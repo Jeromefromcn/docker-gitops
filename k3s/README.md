@@ -42,10 +42,10 @@ Two nodes since 2026-09-24. **This host is the only server** — control plane a
 | `vps-oracle2` | agent | `100.100.140.33` (tailscale) | `dedicated=lab:NoSchedule` |
 
 - **Tailscale addressing.** vps-oracle2 is in another OCI tenancy and can't reach `10.0.0.95`, so `install/config.yaml` sets `node-ip`/`advertise-address` to the tailscale IP. Cilium's VXLAN runs inside tailscale's WireGuard; pod MTU 1230 is auto-detected (tailscale0 is 1280). NodePorts still bind `enp0s6`, so everything targeting `10.0.0.95:<NodePort>` (NPM, the relay, prometheus) is unchanged.
-- **What lands on vps-oracle2:** only the per-node DaemonSets (cilium, cilium-envoy, istio-cni, ztunnel — they tolerate every taint) and `lab-environment`, which gets the toleration + `nodeSelector` from the Kyverno mutate policy `lab-environment-on-oracle2`. A new workload for that node needs the same; nothing else ever schedules there.
+- **What lands on vps-oracle2:** only the per-node DaemonSets (cilium, cilium-envoy, istio-cni, ztunnel — they tolerate every taint) and, when the demo is up, `lab-environment`, which gets the toleration + `nodeSelector` from the Kyverno mutate policy `lab-environment-on-oracle2`. A new workload for that node needs the same; nothing else ever schedules there.
 - **No local-path on the agent.** local-path's helper pod carries no tolerations, so a claim bound to vps-oracle2 would stay Pending. Use a static `local` PV instead (example: `apps/lab-environment/k8s/pv.yaml`).
 - The agent's config and idempotent installer live in [`k3s/install/agent-vps-oracle2/`](install/agent-vps-oracle2/README.md) and run from this host over SSH. The tailscale ACL exception it needs is in [`tailscale/policy.hujson`](../tailscale/policy.hujson).
-- Monitoring: inspector `k3s-node-not-ready` (12h) and `oracle2-k3s-containerd-images`; Grafana `vps-oracle2 k3s Kubelet Down` and `Lab API Down` (minutes).
+- Monitoring: inspector `k3s-node-not-ready` (12h) and `oracle2-k3s-containerd-images`; Grafana `vps-oracle2 k3s Kubelet Down` and `Lab API Down` (minutes; the lab API probe is gated on the namespace existing, so it is silent while the lab is off).
 - **trivy on two nodes:** infra assessment (node-collector) is disabled — it reads the kubeadm file layout, found 0 checks on k3s, and PSS `baseline` on `trivy-system` rejects its pod anyway. Scanning runs in ClientServer mode with a resident `trivy-server` (DB on a local-path PVC, on this node) because Standalone scan Jobs each rewrote the ~1.7 GB DB and tripped `io_pressure_critical`; see `trivy-operator/values.yaml`. `lab-environment` opts its third-party workloads out via the `trivy-operator.skip` pod-template label (`excludeNamespaces` does not stop vulnerability scans in 0.33.0); its four business services are scanned (since 2026-09-29).
 
 **Non-login shells:** `~/.profile` is only read by login shells. A plain non-login shell (`bash -c '...'` instead of `bash -lc '...'`, and most cron/CI/script contexts) won't pick up `KUBECONFIG`, and `kubectl` fails with a permission-denied error on `/etc/rancher/k3s/k3s.yaml` that reads like a bug rather than an unset env var. Those contexts need `export KUBECONFIG=$HOME/.kube/config` set explicitly before calling `kubectl`.
@@ -142,7 +142,7 @@ Re-applying `argocd/values.yaml` after an edit: prefer editing the file and lett
 - `phase-a-foundation` — the namespace/quota/limitrange from phase A (now GitOps-managed, no longer hand-applied)
 - `hello` — the two-tier `hello-frontend`/`hello-backend` practice app proving the CI → GitOps loop (see `k3s/apps/hello/k8s`), successor to the retired `placeholder-hello`
 - `headlamp` (phase D+) — read-only cluster panel; see the roadmap's "D+ Selection Notes" and the "lab-environment" section below
-- `lab-environment` — k3s-native lab namespace; see its section below
+- `lab-environment` — deliberately **not** in the always-on set: the lab is demo-on-demand, applied by `apps/lab-environment/demo/demo-up`, and the lab PR-lane ApplicationSet moves with it (`apps/lab-environment/demo/lab-lanes-appset.yaml`); see its section below
 - `sealed-secrets`, `kyverno`, `trivy-operator` (phase E) — the supply-chain-security controller/pieces; see "Sealed Secrets" and "Kyverno / Trivy Operator / PSA baseline" below
 - `gateway-api` (phase F+G) — the Gateway API standard-channel CRDs, `sync-wave: -4` so the waypoint `Gateway` and every `HTTPRoute` have the CRDs they need before Istio itself comes up
 - `istio-base`, `istio-istiod`, `istio-cni`, `istio-ztunnel` (phase F+G) — the four Helm-chart Applications making up Istio Ambient mode, one Application per Helm release, `sync-wave`d `-3` → `-2` → `-1`/`-1` (`base` → `istiod` → `cni`/`ztunnel`) — see the "Istio Ambient / PR Lanes" section below
@@ -225,7 +225,7 @@ Commit the output (safe — it's ciphertext), push, then delete the old bare Sec
 
 ## lab-environment
 
-K3s-native, migrated from a separate independently-managed project (`~/jerome/lab-environment`), not from anything in this repo's `compose/`. Isolated namespace, always-on on the vps-oracle2 agent node since 2026-09-24 (was `replicas: 0` on this host), deliberately no shared Prometheus/Grafana/alerting with this cluster's or compose's own monitoring. Full details: [`apps/lab-environment/README.md`](apps/lab-environment/README.md).
+K3s-native, migrated from a separate independently-managed project (`~/jerome/lab-environment`), not from anything in this repo's `compose/`. Isolated namespace, on the vps-oracle2 agent node since 2026-09-24 (was `replicas: 0` on this host); demo-on-demand since 2026-12-07, deliberately no shared Prometheus/Grafana/alerting with this cluster's or compose's own monitoring. Full details: [`apps/lab-environment/README.md`](apps/lab-environment/README.md).
 
 ## homepage
 

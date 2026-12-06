@@ -67,6 +67,11 @@ Grafana datasource files instead.
 | 30116 | jaeger-otlp gRPC (mesh-observability) | compose services sending traces over OTLP/gRPC (`10.0.0.95:30116`) |
 | 30117 | jaeger-otlp HTTP (mesh-observability) | compose services sending traces over OTLP/HTTP (`OTEL_EXPORTER_OTLP_ENDPOINT=http://10.0.0.95:30117`) |
 
+The four `*.lab.jerome.cloudns.asia` rows above (consul/grafana/jaeger/api)
+are demo-only: the lab is off by default, so they return 502 until
+`k3s/apps/lab-environment/demo/demo-up` runs. That is expected and no alert
+is attached.
+
 **When adding a new NPM proxy_host, compose Prometheus scrape job, or
 Grafana datasource that targets a k3s NodePort**, enable a new instance for
 that port (see Install below) — otherwise it'll hit the same black hole

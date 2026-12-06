@@ -14,16 +14,23 @@ api/consul/grafana/jaeger — behind an access list.)
 
 Live-demo scenarios for this environment are in [docs/demo/](../../../docs/demo/README.md).
 
-## Runs always-on, on vps-oracle2
+## Runs on demand, on vps-oracle2
 
 Since 2026-09-24 every Deployment runs on **vps-oracle2**, the k3s agent node
 ([`k3s/install/agent-vps-oracle2/`](../../install/agent-vps-oracle2/README.md)),
-instead of sitting at 0 on vps_oracle to save its memory. Placement is not in
-these manifests: the Kyverno mutate policy
+instead of sitting at 0 on vps_oracle to save its memory. Since 2026-12-07
+the lab is **demo-on-demand**: its Application and the `lab-lanes`
+ApplicationSet are not part of the always-on app-of-apps
+(`k3s/argocd/apps/`) and are applied by [`demo/demo-up`](demo/demo-up) — see
+"Demo lifecycle" below. Everything else on the cluster stays always-on.
+
+Placement is not in these manifests: the Kyverno mutate policy
 [`lab-environment-on-oracle2`](../../kyverno/policies/lab-environment-on-oracle2.yaml)
 injects `nodeSelector: dedicated=lab` and the matching toleration into every
 Pod in this namespace. Monitoring: Grafana `Lab API Down` (end-to-end probe
-through oracle2's NodePort) and `vps-oracle2 k3s Kubelet Down`.
+through oracle2's NodePort) is gated on the namespace existing
+(`kube_namespace_created`), so nothing pages while the lab is off;
+`vps-oracle2 k3s Kubelet Down` is always on.
 
 This is a production-shaped environment, not a tidy one — replicas, mesh
 policy, authorization, quotas and resilience values are all resident and are
@@ -231,6 +238,48 @@ workload, `customers-service-canary` and PR lane pods carry
 images CI's Trivy gate already covers. A CVE published later against a
 running image blocks that ReplicaSet's next pod (eviction, scale-up, demo pod
 deletion): fix it in the fork and release new digests, as for hello.
+
+## Demo lifecycle
+
+The lab is off by default: no namespace, no lab Application, no lab PVs. Run
+both commands from the repo root on vps_oracle.
+
+Bring it up:
+
+```bash
+k3s/apps/lab-environment/demo/demo-up
+```
+
+It applies `demo/argocd-app.yaml` and `demo/lab-lanes-appset.yaml` (both
+outside the app-of-apps), waits for ArgoCD `Synced/Healthy` and the five
+Deployments (`consul` plus the four business services), seeds Consul KV from
+`~/jerome/lab-environment/scripts/init-consul-kv.sh` when that checkout is
+present (otherwise it points at the seed step above), and checks
+`/api/vet/vets` through the ingress NodePort. A lab PV left `Released` by an
+interrupted teardown is deleted first — a `Released` PV never rebinds.
+
+Take it down:
+
+```bash
+k3s/apps/lab-environment/demo/demo-down --yes
+```
+
+It deletes the ApplicationSet and Application, the namespace, then the two
+static PVs `lab-environment-postgres` and `lab-environment-consul-data`. The
+PV objects **must** be deleted: deleting the namespace leaves them
+`Released`, and a `Released` PV never rebinds, so the next `demo-up` would
+leave Postgres and Consul `Pending`. The node directories under
+`/var/lib/lab-environment/` are retained, so Postgres and Consul data
+survives; `db-init` reseeds idempotently either way.
+
+The `*.lab.jerome.cloudns.asia` NPM hosts (api/consul/grafana/jaeger) return
+502 while the lab is off — expected, and nothing alerts on it.
+
+**Never run `demo-down` while the two manifests are still in
+`k3s/argocd/apps/`**: `root` recreates the Application within seconds.
+To roll back to always-on, re-add `demo/argocd-app.yaml` and
+`demo/lab-lanes-appset.yaml` to `k3s/argocd/apps/` (as `lab-environment.yaml`
+and `lab-lanes-appset.yaml`) and push; `root` creates both Applications again.
 
 ## Service discovery and config
 
