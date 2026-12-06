@@ -136,6 +136,21 @@ out="$(env "${env_common[@]}" "$check")"
 assert_true "no crash and no bogus result on absent status/phase/conditions" \
   "$([ -z "$out" ] && echo true || echo false)"
 
+echo "== an absent namespace (all lists empty) reports nothing =="
+# The lab is demo-on-demand: its namespace is gone by default, and kubectl
+# lists resources in a nonexistent namespace as empty, not as an error.
+cat > "$bin_dir/kubectl" <<'EOF'
+#!/usr/bin/env bash
+case " $* " in
+  *" get resourcequota "*|*" get replicasets "*|*" get pods "*) echo '{"items":[]}' ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$bin_dir/kubectl"
+out="$(env "${env_common[@]}" "$check")"
+assert_true "silent when the lab namespace is absent (all lists empty)" \
+  "$([ -z "$out" ] && echo true || echo false)"
+
 echo "== missing kubeconfig: alert, not silence =="
 out="$(env PATH="$bin_dir:$PATH" INSPECTOR_KUBECONFIG="$work_dir/nonexistent" "$check")"
 assert_true "emits alert about missing kubeconfig" \

@@ -16,7 +16,9 @@ new_dt="$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)"
 cat > "$work_dir/pv.json" <<EOF
 {"items":[
  {"metadata":{"name":"pvc-stale"},"spec":{"capacity":{"storage":"5Gi"},"claimRef":{"name":"vikunja"}},"status":{"phase":"Released"}},
- {"metadata":{"name":"pvc-live"},"spec":{"capacity":{"storage":"1Gi"},"claimRef":{"name":"apprise"}},"status":{"phase":"Bound"}}
+ {"metadata":{"name":"pvc-live"},"spec":{"capacity":{"storage":"1Gi"},"claimRef":{"name":"apprise"}},"status":{"phase":"Bound"}},
+ {"metadata":{"name":"lab-environment-postgres"},"spec":{"capacity":{"storage":"2Gi"},"claimRef":{"name":"postgres"}},"status":{"phase":"Released"}},
+ {"metadata":{"name":"lab-environment-consul-data"},"spec":{"capacity":{"storage":"1Gi"},"claimRef":{"name":"consul-data"}},"status":{"phase":"Released"}}
 ]}
 EOF
 cat > "$work_dir/pods.json" <<EOF
@@ -45,6 +47,8 @@ assert_true "flags pvc-stale with claim and capacity" \
   "$(grep -q '"target":"PV pvc-stale"' <<<"$out" && grep -q 'vikunja' <<<"$out" && grep -q '5Gi' <<<"$out" && echo true || echo false)"
 assert_true "Bound PV is not flagged" \
   "$(grep -q 'pvc-live' <<<"$out" && echo false || echo true)"
+assert_true "a lab PV left Released is not flagged (intentional while the lab is off)" \
+  "$(grep -q 'lab-environment-postgres\|lab-environment-consul-data' <<<"$out" && echo false || echo true)"
 
 echo "== stuck terminating: only deletionTimestamp older than 900s is flagged =="
 out="$(env "${env_common[@]}" "$SCRIPT_DIR/../checks/k3s-stuck-terminating.sh")"

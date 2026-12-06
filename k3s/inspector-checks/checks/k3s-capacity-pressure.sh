@@ -19,6 +19,10 @@
 # Why this exists: the 2026-09-25 incident was invisible until pods began
 # CrashLoopBackOff, ~10 minutes after the sync had already stalled. Every
 # signal below was present the whole time.
+#
+# When the lab is off (its namespace deleted, the demo-on-demand default)
+# every fetch is an empty list rather than an error, so the check reports
+# nothing. tests/test-k3s-capacity-pressure.sh pins that silence.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../lib/kube.sh"
