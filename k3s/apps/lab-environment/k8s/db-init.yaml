@@ -1,3 +1,10 @@
+# Schema and seed data, as two hooks over the same idempotent SQL:
+#   db-init            PreSync  — the normal path: before the sync's pods.
+#   db-init-bootstrap  PostSync — the fresh-namespace path. On a brand-new
+#                      namespace the PreSync hook has no postgres to talk to
+#                      (regular resources apply only after PreSync), so it
+#                      defers and this one applies the schema once the sync's
+#                      resources are healthy. Idempotent: a no-op later.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -138,6 +145,74 @@ spec:
     metadata:
       labels:
         app: db-init
+        trivy-operator.skip: "true"
+    spec:
+      serviceAccountName: db-init
+      restartPolicy: Never
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+      containers:
+        - name: db-init
+          image: postgres:16
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              # On a fresh namespace postgres does not exist yet (regular
+              # resources apply after PreSync). Wait briefly, then defer to
+              # the PostSync db-init-bootstrap Job instead of failing the sync.
+              ready=0
+              for i in $(seq 1 6); do
+                if pg_isready -h postgres -U "$PGUSER" -q; then ready=1; break; fi
+                echo "waiting for postgres ($i/6)"; sleep 5
+              done
+              if [ "$ready" = 0 ]; then
+                echo "postgres absent (fresh install) — db-init-bootstrap (PostSync) applies the schema"
+                exit 0
+              fi
+              for db in customers vets visits; do
+                echo "applying $db.sql"
+                psql -v ON_ERROR_STOP=1 -h postgres -d "$db" -f "/sql/$db.sql"
+              done
+          env:
+            - name: TZ
+              value: "Asia/Hong_Kong"
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef: {name: lab-db-credentials, key: username}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: lab-db-credentials, key: password}
+          volumeMounts:
+            - name: sql
+              mountPath: /sql
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+      volumes:
+        - name: sql
+          configMap:
+            name: db-init-sql
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-init-bootstrap
+  namespace: lab-environment
+  annotations:
+    # Fresh-namespace safety net for the schema (see the file header). Runs
+    # after the sync's resources are healthy, so postgres exists and is
+    # accepting connections; on every later sync the SQL is a no-op.
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: db-init-bootstrap
         trivy-operator.skip: "true"
     spec:
       serviceAccountName: db-init

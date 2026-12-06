@@ -106,7 +106,9 @@ once. The startup probe allows 300 s so none is killed mid-start.
 own memory limit is its OOM ceiling. The 9.25Gi is derived, not arbitrary: 5424Mi
 steady state + a 5-replica blue-green green (1920Mi) + one surge pod per rolling
 Deployment (1824Mi) + the `db-init` PreSync hook (64Mi) = 9232Mi, and 9472Mi plus
-~640Mi of DaemonSets fits vps-oracle2's 10263Mi allocatable. It was 8Gi until
+~640Mi of DaemonSets fits vps-oracle2's 10263Mi allocatable. The PostSync
+`db-init-bootstrap` Job's 64Mi runs after the surge pods are gone, so it is
+not part of the peak. It was 8Gi until
 2026-09-28, when dify was decommissioned to make room for the green. The 6Gi
 before that was the old `limits.memory` value carried over and deadlocked a release on 2026-09-25 (the surge filled the quota, the hook was
 refused with `FailedCreate`, and the sync stalled for 10 minutes). CPU is
@@ -327,6 +329,16 @@ therefore themselves PreSync hooks at `sync-wave: "-1"`, which orders them
 *before* the Job (itself `PreSync`, at the default wave 0). **Do not "tidy"
 the Job to `-1` as well** — equal waves mean no ordering between them, which is
 exactly the failed-hook state this arrangement exists to fix.
+
+On a **fresh namespace** the PreSync hook has no postgres to talk to: regular
+resources, postgres included, are applied only after PreSync completes. The
+Job therefore waits 30 s for `pg_isready`, then defers (`exit 0`), and a
+second Job — `db-init-bootstrap`, a **PostSync** hook — applies the same
+idempotent SQL once the sync's resources are healthy. On every later sync
+postgres is up, the PreSync Job does the work, and the bootstrap Job is a
+no-op. Before 2026-12-07 the PreSync Job waited forever; a fresh bring-up
+(routine since the lab became demo-on-demand) hit its 600 s deadline and
+failed the whole sync.
 
 Test it without touching the cluster:
 

@@ -17,7 +17,10 @@ every resource that sync touched. The first four are marked **PreSync**,
 all `Succeeded`:
 `Namespace/lab-environment`, `ServiceAccount/db-init`,
 `ConfigMap/db-init-sql`, `Job/db-init`. Every other resource follows in the
-**Sync** phase.
+**Sync** phase, and a PostSync `Job/db-init-bootstrap` closes the operation —
+on a sync of a running lab it is a no-op (the PreSync Job already applied the
+schema); it exists so a brand-new namespace, where PreSync has no postgres to
+talk to, still gets the schema.
 
 ### 2. It ran first
 ```bash
@@ -60,6 +63,10 @@ That is what makes it safe to run on every sync.
 - Pitfall hit: hook pods run before the same sync applies normal resources,
   so the Job's ServiceAccount and SQL ConfigMap are themselves PreSync hooks
   at wave -1. Tidying the Job to -1 too would remove the ordering.
+- Fresh install is the exception: on an empty namespace PreSync has no
+  postgres to talk to, so it defers after 30 s and the PostSync
+  `db-init-bootstrap` Job applies the schema once the sync's resources are
+  healthy. Every later sync takes the PreSync path shown above.
 - Honest limit: this is idempotent SQL, not versioned migrations (no
   Flyway/Liquibase) — an accepted gap.
 
