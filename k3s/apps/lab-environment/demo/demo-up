@@ -43,9 +43,7 @@ kubectl apply -f "$DEMO_DIR/argocd-app.yaml" -f "$DEMO_DIR/lab-lanes-appset.yaml
 
 wait_for "the lab to be Synced/Healthy" lab_ready
 
-for d in consul $BUSINESS; do
-  wait_for "deployment/$d" kubectl -n "$NS" rollout status "deployment/$d" --timeout=120s
-done
+wait_for "deployment/consul" kubectl -n "$NS" rollout status deployment/consul --timeout=120s
 
 seed="$LAB_ENV_REPO/scripts/init-consul-kv.sh"
 if [ -x "$seed" ]; then
@@ -53,6 +51,13 @@ if [ -x "$seed" ]; then
 elif ! curl -fsS --max-time 3 "$CONSUL/v1/kv/config/customers-service/data/db.host" >/dev/null; then
   fail "Consul KV is not seeded — run the step in k3s/apps/lab-environment/README.md, section 'After bringing it up: seed Consul KV (once)'"
 fi
+
+# Seed first: on a fresh Consul datastore the business services crash-loop
+# until config/<service>/data/db.* exists, so a rollout wait before the seed
+# would never finish.
+for d in $BUSINESS; do
+  wait_for "deployment/$d" kubectl -n "$NS" rollout status "deployment/$d" --timeout=120s
+done
 
 wait_for "the lab API (/api/vet/vets)" curl -fsS --max-time 3 "http://$NODE:30097/api/vet/vets"
 

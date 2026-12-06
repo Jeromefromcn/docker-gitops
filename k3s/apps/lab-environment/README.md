@@ -303,13 +303,18 @@ Two different jobs that used to be one:
   library's app-wide config-refresh path.
 
 The database password is **not** in either place. It lives in the
-`lab-db-credentials` SealedSecret and reaches the pods as `DATA_DB_PASSWORD`;
-the old plaintext value was rotated out and no longer authenticates.
+`lab-db-credentials` SealedSecret (`k8s/lab-db-credentials.sealed.yaml`, a
+PreSync hook at wave -2 so it exists before `db-init`) and reaches the pods as
+`DATA_DB_PASSWORD`; the old plaintext value was rotated out and no longer
+authenticates.
 
-To rotate: reseal the new password and push it (the Secret changes, nothing
-restarts), `ALTER USER` to the new password, then bump `lab.jerome/rollout-rev`
-on customers/vets/visits and push — in that order, because the `db-init`
-PreSync hook authenticates with the Secret on every sync. Step by step:
+To rotate: reseal the new password into that file, `ALTER USER` to it (the
+old one still authenticates the running pools), then commit/push — the lab
+sync unseals it and `db-init` authenticates with the new password — then bump
+`lab.jerome/rollout-rev` on customers/vets/visits and push. That order is
+forced by the platform: the `db-init` PreSync hook authenticates with the
+Secret on every sync, so the database must already be on the new password
+when the Secret is pushed. Step by step:
 [docs/demo/06-secret-rotation.md](../../../docs/demo/06-secret-rotation.md).
 Verify against the pod's own IP (`psql -h $(hostname -i)` inside the postgres
 pod): that path hits the scram line. `psql -h postgres` from the same pod is

@@ -23,6 +23,7 @@ export PATH=$WORK/bin:$PATH
 cat > "$WORK/lab-repo/scripts/init-consul-kv.sh" <<'EOF'
 #!/bin/bash
 echo "${CONSUL_HTTP_ADDR}" >> "$SEED_LOG"
+echo "seed" >> "$CALLS"
 EOF
 chmod +x "$WORK/lab-repo/scripts/init-consul-kv.sh"
 
@@ -150,6 +151,14 @@ run_case
 check "demo-up runs the seed script" 0 "$DEMO/demo-up"
 assert_true "seed ran with CONSUL_HTTP_ADDR=http://10.0.0.95:30092" \
   "$(grep -qx 'http://10.0.0.95:30092' "$SEED_LOG" && echo true || echo false)"
+# A fresh Consul datastore has no config/<service>/data/db.*, and the business
+# services crash-loop until they are seeded — so consul, then the seed, then
+# the business rollouts.
+assert_true "consul, then the seed, then the business rollouts" \
+  "$(order_ok "$CALLS" \
+      'rollout status deployment/consul' \
+      '^seed$' \
+      'rollout status deployment/customers-service' && echo true || echo false)"
 
 echo "== demo-up fails with a pointer when the KV is empty and no seed script =="
 run_case
