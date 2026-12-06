@@ -39,6 +39,9 @@ if [ "$1" = "get" ] && [ "$2" = "pv" ] && [ "${3:-}" != "-o" ]; then
 fi
 # Namespace existence / verification.
 if [ "$1" = "get" ] && [ "$2" = "ns" ]; then
+  case " $* " in
+    *"jsonpath={.status.phase}"*) printf '%s' "${FAKE_NS_PHASE:-Active}"; exit 0 ;;
+  esac
   if state "ns:$3"; then
     case " $* " in *" --ignore-not-found "*) exit 0 ;; *) exit 1 ;; esac
   fi
@@ -58,6 +61,7 @@ if [ "$1" = "-n" ] && [ "$2" = "lab-environment" ] && [ "$3" = "get" ] && [ "$4"
   exit 0
 fi
 if [ "$1" = "-n" ] && [ "$2" = "lab-environment" ] && [ "$3" = "patch" ]; then
+  [ -z "${FAKE_PATCH_FAIL:-}" ] || exit 1
   exit 0
 fi
 # Deletes record their targets so later reads behave like the real cluster.
@@ -131,6 +135,20 @@ assert_true "appset, app, hook finalizer, namespace, PVs in that order" \
       'delete namespace lab-environment' \
       'delete pv lab-environment-postgres' && echo true || echo false)"
 
+echo "== demo-down tolerates a Job that vanished before the patch =="
+run_case
+export FAKE_PATCH_FAIL=1
+check "demo-down --yes still tears down" 0 "$DEMO/demo-down" --yes
+has "$WORK/out" "lab down"
+unset FAKE_PATCH_FAIL
+
+echo "== demo-up refuses a Terminating namespace =="
+run_case
+export FAKE_NS_PHASE=Terminating
+check "demo-up exits 1 with a pointed message" 1 "$DEMO/demo-up"
+has "$WORK/out" "Terminating"
+unset FAKE_NS_PHASE
+
 echo "== demo-up recovers a Released PV, never touches a Bound one =="
 run_case
 export FAKE_PHASE=Released
@@ -151,6 +169,15 @@ run_case
 check "demo-up runs the seed script" 0 "$DEMO/demo-up"
 assert_true "seed ran with CONSUL_HTTP_ADDR=http://10.0.0.95:30092" \
   "$(grep -qx 'http://10.0.0.95:30092' "$SEED_LOG" && echo true || echo false)"
+
+echo "== demo-up runs a present but non-executable seed script =="
+run_case
+chmod -x "$WORK/lab-repo/scripts/init-consul-kv.sh"
+: > "$SEED_LOG"
+check "demo-up still seeds" 0 "$DEMO/demo-up"
+assert_true "seed ran without the execute bit" \
+  "$(grep -qx 'http://10.0.0.95:30092' "$SEED_LOG" && echo true || echo false)"
+chmod +x "$WORK/lab-repo/scripts/init-consul-kv.sh"
 # A fresh Consul datastore has no config/<service>/data/db.*, and the business
 # services crash-loop until they are seeded — so consul, then the seed, then
 # the business rollouts.

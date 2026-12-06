@@ -31,8 +31,14 @@ lab_ready() {
   kubectl get ns "$NS" >/dev/null 2>&1 && [ "$(app_status)" = "Synced/Healthy" ]
 }
 
-for pv in lab-environment-postgres lab-environment-consul-data; do
-  phase=$(kubectl get pv "$pv" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+# A namespace stuck Terminating from a previous teardown would make the sync
+# fail with a generic error, so refuse early and say why.
+phase=$(kubectl get ns "$NS" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+if [ "$phase" = "Terminating" ]; then
+  fail "namespace $NS is Terminating — finish the previous teardown (demo-down --yes) before demo-up"
+fi
+
+for pv in lab-environment-postgres lab-environment-consul-data; do  phase=$(kubectl get pv "$pv" -o jsonpath='{.status.phase}' 2>/dev/null || true)
   if [ "$phase" = "Released" ]; then
     echo "deleting Released PV $pv (its node directory is kept)"
     kubectl delete pv "$pv"
@@ -46,7 +52,7 @@ wait_for "the lab to be Synced/Healthy" lab_ready
 wait_for "deployment/consul" kubectl -n "$NS" rollout status deployment/consul --timeout=120s
 
 seed="$LAB_ENV_REPO/scripts/init-consul-kv.sh"
-if [ -x "$seed" ]; then
+if [ -f "$seed" ]; then
   CONSUL_HTTP_ADDR="$CONSUL" bash "$seed"
 elif ! curl -fsS --max-time 3 "$CONSUL/v1/kv/config/customers-service/data/db.host" >/dev/null; then
   fail "Consul KV is not seeded — run the step in k3s/apps/lab-environment/README.md, section 'After bringing it up: seed Consul KV (once)'"

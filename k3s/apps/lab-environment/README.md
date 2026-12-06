@@ -253,12 +253,13 @@ k3s/apps/lab-environment/demo/demo-up
 ```
 
 It applies `demo/argocd-app.yaml` and `demo/lab-lanes-appset.yaml` (both
-outside the app-of-apps), waits for ArgoCD `Synced/Healthy` and the five
-Deployments (`consul` plus the four business services), seeds Consul KV from
-`~/jerome/lab-environment/scripts/init-consul-kv.sh` when that checkout is
-present (otherwise it points at the seed step above), and checks
+outside the app-of-apps), waits for ArgoCD `Synced/Healthy`, seeds Consul KV
+from `~/jerome/lab-environment/scripts/init-consul-kv.sh` when that file is
+present (otherwise it verifies the KV and fails pointing at the seed step
+above), then waits for `consul` and the four business Deployments, and checks
 `/api/vet/vets` through the ingress NodePort. A lab PV left `Released` by an
-interrupted teardown is deleted first — a `Released` PV never rebinds.
+interrupted teardown is deleted first — a `Released` PV never rebinds — and a
+namespace still `Terminating` is refused with a pointer at `demo-down`.
 
 Take it down:
 
