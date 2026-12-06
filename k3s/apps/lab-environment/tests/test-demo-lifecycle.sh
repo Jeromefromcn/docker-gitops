@@ -56,6 +56,10 @@ if [ "$1" = "-n" ] && [ "$2" = "argocd" ] && [ "$3" = "get" ]; then
   exit 0
 fi
 # Hook Jobs still carry ArgoCD's hook-finalizer after the Application is gone.
+if [ "$1" = "-n" ] && [ "$2" = "lab-environment" ] && [ "$3" = "get" ] && [ "$4" = "job.batch/db-init" ]; then
+  printf '%s' '{"metadata":{"finalizers":["argocd.argoproj.io/hook-finalizer","batch.kubernetes.io/job-tracking"]}}'
+  exit 0
+fi
 if [ "$1" = "-n" ] && [ "$2" = "lab-environment" ] && [ "$3" = "get" ] && [ "$4" = "jobs" ]; then
   state "ns:lab-environment" || printf 'job.batch/db-init\n'
   exit 0
@@ -134,6 +138,10 @@ assert_true "appset, app, hook finalizer, namespace, PVs in that order" \
       'patch job.batch/db-init' \
       'delete namespace lab-environment' \
       'delete pv lab-environment-postgres' && echo true || echo false)"
+assert_true "the patch does not blanket-clear finalizers" \
+  "$(grep -q '"finalizers":null' "$CALLS" && echo false || echo true)"
+assert_true "a non-ArgoCD finalizer is kept" \
+  "$(grep -q 'batch.kubernetes.io/job-tracking' "$CALLS" && echo true || echo false)"
 
 echo "== demo-down tolerates a Job that vanished before the patch =="
 run_case

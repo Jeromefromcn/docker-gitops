@@ -257,9 +257,9 @@ groups:
       # The lab is demo-on-demand: probe_success keeps reporting 0 while it is
       # off, so the rule is ANDed with kube_namespace_created (empty once the
       # namespace is gone -> NoData -> OK). `and on()` keeps the probe's value.
-      # Known tradeoff: if the KSM scrape itself stops, the gate also stops
-      # matching and this rule is NoData -> OK; nothing else alerts on KSM
-      # availability.
+      # If the KSM scrape itself stops, the gate also stops matching and this
+      # rule is NoData -> OK; the always-on `kube-state-metrics Scrape Down`
+      # rule in k3s-rules.yml (up{job="kube_state_metrics"} < 1) catches that.
       - uid: probe_lab_api
         title: Lab API Down
         condition: B

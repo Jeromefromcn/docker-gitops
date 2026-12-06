@@ -19,12 +19,15 @@ kubectl delete -f "$DEMO_DIR/argocd-app.yaml" --ignore-not-found --timeout=120s
 # ArgoCD puts argocd.argoproj.io/hook-finalizer on hook Jobs and removes it
 # when the operation ends. A failed or interrupted sync plus a deleted
 # Application leaves it behind, and then the namespace never finishes
-# terminating — clear it while the namespace still exists. Dropping every
-# finalizer is deliberate: the namespace is being destroyed, so a Job's
-# bookkeeping finalizer has nothing left to protect; a Job that already
-# vanished between the get and the patch is fine too.
+# terminating — clear it while the namespace still exists. Only that
+# finalizer goes: a Job's own bookkeeping finalizer (job-tracking) is left
+# alone, and a Job that vanished between the get and the patch is fine too.
 for j in $(kubectl -n "$NS" get jobs -o name 2>/dev/null || true); do
-  kubectl -n "$NS" patch "$j" --type=merge -p '{"metadata":{"finalizers":null}}' || true
+  fins=$(kubectl -n "$NS" get "$j" -o json 2>/dev/null \
+    | jq -c '[.metadata.finalizers[]? | select(. != "argocd.argoproj.io/hook-finalizer")]' 2>/dev/null) \
+    || continue
+  [ -n "$fins" ] || continue
+  kubectl -n "$NS" patch "$j" --type=merge -p "{\"metadata\":{\"finalizers\":$fins}}" || true
 done
 
 kubectl delete namespace "$NS" --ignore-not-found --timeout=300s
