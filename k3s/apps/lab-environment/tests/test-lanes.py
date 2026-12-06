@@ -8,7 +8,7 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAB = os.path.normpath(os.path.join(HERE, ".."))
 REPO = os.path.normpath(os.path.join(LAB, "../../.."))
-APPSET = os.path.join(REPO, "k3s/argocd/apps/lab-lanes-appset.yaml")
+APPSET = os.path.join(REPO, "k3s/apps/lab-environment/demo/lab-lanes-appset.yaml")
 PR, SHA = "42", "0123456789abcdef0123456789abcdef01234567"
 fails = []
 

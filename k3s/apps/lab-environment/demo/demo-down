@@ -1,0 +1,29 @@
+#!/bin/bash
+# demo-down --yes — tears the lab down: the ApplicationSet and Application,
+# the namespace, then the two static PVs.
+#
+# The PV objects must go: deleting the namespace leaves them Released, and a
+# Released PV never rebinds, so the next demo-up would leave Postgres and
+# Consul Pending. Only the objects go — /var/lib/lab-environment/* on
+# vps-oracle2 is retained, and db-init reseeds idempotently.
+#
+# Do not run this while the two manifests are still in k3s/argocd/apps/:
+# root's selfHeal recreates the Application within seconds.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+
+[ "${1:-}" = "--yes" ] && [ $# -eq 1 ] || die "usage: demo-down --yes"
+
+kubectl delete -f "$DEMO_DIR/lab-lanes-appset.yaml" --ignore-not-found
+kubectl delete -f "$DEMO_DIR/argocd-app.yaml" --ignore-not-found
+kubectl delete namespace "$NS" --ignore-not-found --timeout=300s
+kubectl delete pv lab-environment-postgres lab-environment-consul-data \
+  --ignore-not-found --timeout=120s
+
+left=$(kubectl get ns "$NS" --ignore-not-found -o name)
+[ -z "$left" ] || die "namespace $NS still present: $left"
+left=$(kubectl -n argocd get applications,applicationsets -o name | grep -E 'lab-' || true)
+[ -z "$left" ] || die "lab Applications still present: $left"
+left=$(kubectl get pv -o name | grep '^persistentvolume/lab-environment-' || true)
+[ -z "$left" ] || die "lab PVs still present: $left"
+
+echo "lab down"

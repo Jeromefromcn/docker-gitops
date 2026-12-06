@@ -206,7 +206,7 @@ under continuous requests dropped nothing (0 of 2800), against 2b's single
 
 **PR lanes.** A fork PR labelled `lane:<service>` gets that service deployed
 as `<service>-pr-<N>` by the `lab-lanes` ApplicationSet
-(`k3s/argocd/apps/lab-lanes-appset.yaml`, bases in `lanes/`), reached only by
+(`k3s/apps/lab-environment/demo/lab-lanes-appset.yaml`, bases in `lanes/`), reached only by
 requests carrying `x-pr-lane: <N>`: a header-only HTTPRoute on the baseline
 Service, evaluated on the waypoint before the resident VirtualService. The
 apps propagate the header as Micrometer baggage, so the lane is chosen again

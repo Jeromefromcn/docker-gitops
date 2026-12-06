@@ -1,0 +1,59 @@
+#!/bin/bash
+# demo-up — brings the lab up on demand: applies the two demo manifests
+# (outside the always-on app-of-apps), waits for ArgoCD and the workloads,
+# seeds Consul KV when the lab repo is present, and checks the API.
+#
+# Env: LAB_ENV_REPO (default ~/jerome/lab-environment), DEMO_LIFECYCLE_TIMEOUT
+# (default 600; 0 = one attempt, no waiting), LAB_NODE_IP (see lib.sh).
+#
+# A lab PV left Released by an interrupted demo-down never rebinds, so it is
+# deleted here first. A Bound PV belongs to a running lab and is never touched.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+
+LAB_ENV_REPO=${LAB_ENV_REPO:-$HOME/jerome/lab-environment}
+DEADLINE=$((SECONDS + ${DEMO_LIFECYCLE_TIMEOUT:-600}))
+
+fail() { echo "demo-up: $*" >&2; exit 1; }
+
+wait_for() { # wait_for <description> <command...>
+  local what=$1; shift
+  until "$@" >/dev/null 2>&1; do
+    [ "$SECONDS" -lt "$DEADLINE" ] || fail "timed out waiting for $what"
+    sleep 2
+  done
+}
+
+app_status() {
+  kubectl -n argocd get application lab-environment \
+    -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null
+}
+lab_ready() {
+  kubectl get ns "$NS" >/dev/null 2>&1 && [ "$(app_status)" = "Synced/Healthy" ]
+}
+
+for pv in lab-environment-postgres lab-environment-consul-data; do
+  phase=$(kubectl get pv "$pv" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+  if [ "$phase" = "Released" ]; then
+    echo "deleting Released PV $pv (its node directory is kept)"
+    kubectl delete pv "$pv"
+  fi
+done
+
+kubectl apply -f "$DEMO_DIR/argocd-app.yaml" -f "$DEMO_DIR/lab-lanes-appset.yaml"
+
+wait_for "the lab to be Synced/Healthy" lab_ready
+
+for d in consul $BUSINESS; do
+  wait_for "deployment/$d" kubectl -n "$NS" rollout status "deployment/$d" --timeout=120s
+done
+
+seed="$LAB_ENV_REPO/scripts/init-consul-kv.sh"
+if [ -x "$seed" ]; then
+  CONSUL_HTTP_ADDR="$CONSUL" bash "$seed"
+elif ! curl -fsS --max-time 3 "$CONSUL/v1/kv/config/customers-service/data/db.host" >/dev/null; then
+  fail "Consul KV is not seeded — run the step in k3s/apps/lab-environment/README.md, section 'After bringing it up: seed Consul KV (once)'"
+fi
+
+wait_for "the lab API (/api/vet/vets)" curl -fsS --max-time 3 "http://$NODE:30097/api/vet/vets"
+
+echo "lab up"

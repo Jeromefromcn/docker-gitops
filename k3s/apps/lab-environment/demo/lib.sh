@@ -1,4 +1,4 @@
-# The lab baseline check behind demo-baseline. Sourced, not run.
+# Shared by demo-baseline, demo-up and demo-down. Sourced, not run.
 # shellcheck disable=SC2034  # variables here are consumed by the sourcing script
 # Runs on vps_oracle: its kubectl context plus the lab NodePorts.
 set -euo pipefail
