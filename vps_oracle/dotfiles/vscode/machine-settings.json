@@ -7,7 +7,8 @@
     "claudeCode.environmentVariables": [],
     "workbench.editorAssociations": {
         "*.copilotmd": "vscode.markdown.preview.editor",
-        "*.md": "markdown-preview-enhanced"
+        "*.md": "vscode.markdown.preview.editor"
     },
-    "markdown-preview-enhanced.enableScriptExecution": true
+    "markdown-preview-enhanced.enableScriptExecution": true,
+    "terminal.integrated.fontSize": 16
 }
