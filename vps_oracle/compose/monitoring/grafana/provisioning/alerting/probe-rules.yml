@@ -254,6 +254,9 @@ groups:
       # -> vets-service -> postgres. The blackbox container isn't on the docker
       # `proxy` network, so it can't use vps_oracle's NodePort relay; oracle2's
       # own NodePort on its tailscale IP is reachable instead.
+      # The lab is demo-on-demand: probe_success keeps reporting 0 while it is
+      # off, so the rule is ANDed with kube_namespace_created (empty once the
+      # namespace is gone -> NoData -> OK). `and on()` keeps the probe's value.
       - uid: probe_lab_api
         title: Lab API Down
         condition: B
@@ -272,7 +275,7 @@ groups:
             model:
               refId: A
               instant: true
-              expr: 'probe_success{instance="http://100.100.140.33:30097/api/vet/vets"}'
+              expr: 'probe_success{instance="http://100.100.140.33:30097/api/vet/vets"} and on() kube_namespace_created{namespace="lab-environment"}'
           - refId: B
             datasourceUid: '__expr__'
             model:
