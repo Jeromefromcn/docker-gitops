@@ -9,8 +9,10 @@ cross-namespace *alerting*. It does read two shared, read-only sources
 — the cluster-wide kube-state-metrics (`k3s/kube-state-metrics/`, filtered
 to this namespace) and cAdvisor through the API server — because sharing a
 metrics source does not put chaos drills into the real alert pipeline.
-(NPM does expose a few `*.lab.jerome.cloudns.asia` hosts —
-api/consul/grafana/jaeger — behind an access list.)
+(The `*.lab.jerome.cloudns.asia` NPM hosts — api/consul/grafana/jaeger —
+sit behind an access list, but as of 2026-12-07 they forward to the compose
+lab running on vps-oracle2, not to this deployment; repoint them before a
+demo that uses those URLs.)
 
 Live-demo scenarios for this environment are in [docs/demo/](../../../docs/demo/README.md).
 
@@ -282,10 +284,13 @@ leave Postgres and Consul `Pending`. The node directories under
 `/var/lib/lab-environment/` are retained, so Postgres and Consul data
 survives; `db-init` reseeds idempotently either way.
 
-The `*.lab.jerome.cloudns.asia` NPM hosts (api/consul/grafana/jaeger) return
-502 while the lab is off — expected. Their host-native relays are stopped by
-`demo-down` and restarted by `demo-up`; the relay's `range` guard means an
-instance left running with no Service behind it refuses loopback instead of
+The `*.lab.jerome.cloudns.asia` NPM hosts (api/consul/grafana/jaeger) no
+longer point here: as of 2026-12-07 they forward to the compose lab on
+vps-oracle2 over tailscale (`100.100.140.33`), so a demo that needs those
+URLs must repoint them to `10.0.0.95:3009x` first. Their host-native relays
+are still stopped by `demo-down` and restarted by `demo-up`, but no NPM
+record targets them at present; the relay's `range` guard means an instance
+left running with no Service behind it refuses loopback instead of
 fork-looping (see the
 [relay README](../../../vps_oracle/host-native/npm-nodeport-relay/README.md)).
 

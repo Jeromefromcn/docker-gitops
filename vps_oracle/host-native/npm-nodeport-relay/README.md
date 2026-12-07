@@ -53,10 +53,10 @@ Grafana datasource files instead.
 | Port | Service | Consumer |
 |---|---|---|
 | 30090 | argocd-server | NPM proxy_host: argocd.jerome.cloudns.asia |
-| 30092 | consul (lab-environment) | NPM proxy_host: consul.lab.jerome.cloudns.asia |
-| 30094 | grafana (lab-environment) | NPM proxy_host: grafana.lab.jerome.cloudns.asia |
-| 30095 | jaeger (lab-environment) | NPM proxy_host: jaeger.lab.jerome.cloudns.asia |
-| 30097 | api-gateway (lab-environment) | NPM proxy_host: api.lab.jerome.cloudns.asia |
+| 30092 | consul (lab-environment) | none since 2026-12-07 (NPM → oracle2 compose lab) |
+| 30094 | grafana (lab-environment) | none since 2026-12-07 (NPM → oracle2 compose lab) |
+| 30095 | jaeger (lab-environment) | none since 2026-12-07 (NPM → oracle2 compose lab) |
+| 30097 | api-gateway (lab-environment) | none since 2026-12-07 (NPM → oracle2 compose lab) |
 | 30098 | headlamp | NPM proxy_host: headlamp.jerome.cloudns.asia |
 | 30110 | istiod-metrics (istio-system) | compose Prometheus scrape job `istiod` (`vps_oracle/compose/monitoring/prometheus/prometheus.yml`) |
 | 30111 | ztunnel-metrics (istio-system) | compose Prometheus scrape job `ztunnel` (same file) |
@@ -67,10 +67,13 @@ Grafana datasource files instead.
 | 30116 | jaeger-otlp gRPC (mesh-observability) | compose services sending traces over OTLP/gRPC (`10.0.0.95:30116`) |
 | 30117 | jaeger-otlp HTTP (mesh-observability) | compose services sending traces over OTLP/HTTP (`OTEL_EXPORTER_OTLP_ENDPOINT=http://10.0.0.95:30117`) |
 
-The four `*.lab.jerome.cloudns.asia` rows above (consul/grafana/jaeger/api)
-are demo-only, and their relay instances follow the lab lifecycle:
-`k3s/apps/lab-environment/demo/demo-down` stops them, and `demo-up` starts
-them once the lab's Services exist again.
+The four `*.lab.jerome.cloudns.asia` NPM hosts (consul/grafana/jaeger/api)
+were repointed on 2026-12-07 to the compose lab on vps-oracle2 over
+tailscale (`100.100.140.33`, ports 8600/3100/16786/180), so nothing currently
+targets the 30092/30094/30095/30097 relays. They are still tied to the lab
+lifecycle — `k3s/apps/lab-environment/demo/demo-down` stops them, and
+`demo-up` starts them once the lab's Services exist again — so a demo that
+wants those URLs must repoint the NPM hosts back to `10.0.0.95:3009x` first.
 
 A relay's outbound leg is `connect(127.0.0.1:<port>)`, which only escapes the
 loopback stack because Cilium's socket-LB rewrites it to the backend Pod.
