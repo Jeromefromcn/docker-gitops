@@ -68,9 +68,19 @@ Grafana datasource files instead.
 | 30117 | jaeger-otlp HTTP (mesh-observability) | compose services sending traces over OTLP/HTTP (`OTEL_EXPORTER_OTLP_ENDPOINT=http://10.0.0.95:30117`) |
 
 The four `*.lab.jerome.cloudns.asia` rows above (consul/grafana/jaeger/api)
-are demo-only: the lab is off by default, so they return 502 until
-`k3s/apps/lab-environment/demo/demo-up` runs. That is expected and no alert
-is attached.
+are demo-only, and their relay instances follow the lab lifecycle:
+`k3s/apps/lab-environment/demo/demo-down` stops them, and `demo-up` starts
+them once the lab's Services exist again.
+
+**Never leave one of those four running while its NodePort Service is
+absent.** A relay's outbound leg is `connect(127.0.0.1:<port>)`, which only
+escapes the loopback stack because Cilium's socket-LB rewrites it to the
+backend Pod. With no Service there is no rewrite, so the connection reaches
+the relay's own `*:<port>` listener, forks, and repeats — a self-sustaining
+fork loop. On 2026-12-07, minutes after a lab teardown, `nodeport-relay@30094`
+and `@30097` burned ~2.9 of 4 cores and filled 26k ephemeral ports with
+TIME-WAIT. Stopping the relay is the immediate mitigation (`restart` only
+re-enters the loop).
 
 **When adding a new NPM proxy_host, compose Prometheus scrape job, or
 Grafana datasource that targets a k3s NodePort**, enable a new instance for

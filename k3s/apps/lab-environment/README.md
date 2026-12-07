@@ -257,9 +257,11 @@ outside the app-of-apps), waits for ArgoCD `Synced/Healthy`, seeds Consul KV
 from `~/jerome/lab-environment/scripts/init-consul-kv.sh` when that file is
 present (otherwise it verifies the KV and fails pointing at the seed step
 above), then waits for `consul` and the four business Deployments, and checks
-`/api/vet/vets` through the ingress NodePort. A lab PV left `Released` by an
-interrupted teardown is deleted first — a `Released` PV never rebinds — and a
-namespace still `Terminating` is refused with a pointer at `demo-down`.
+`/api/vet/vets` through the ingress NodePort. It also starts the lab's four
+`nodeport-relay@` instances (30092/30094/30095/30097), which `demo-down`
+stops. A lab PV left `Released` by an interrupted teardown is deleted first —
+a `Released` PV never rebinds — and a namespace still `Terminating` is refused
+with a pointer at `demo-down`.
 
 Take it down:
 
@@ -267,7 +269,10 @@ Take it down:
 k3s/apps/lab-environment/demo/demo-down --yes
 ```
 
-It deletes the ApplicationSet and Application, clears ArgoCD's
+It first stops the lab's four `nodeport-relay@` instances: leaving one
+running with its NodePort Service gone makes `socat` connect to its own
+listener and fork-loop ([relay README](../../../vps_oracle/host-native/npm-nodeport-relay/README.md)).
+Then it deletes the ApplicationSet and Application, clears ArgoCD's
 `hook-finalizer` from any leftover hook Job (a failed sync otherwise keeps
 the namespace `Terminating`), then the namespace, then the two
 static PVs `lab-environment-postgres` and `lab-environment-consul-data`. The
@@ -278,7 +283,10 @@ leave Postgres and Consul `Pending`. The node directories under
 survives; `db-init` reseeds idempotently either way.
 
 The `*.lab.jerome.cloudns.asia` NPM hosts (api/consul/grafana/jaeger) return
-502 while the lab is off — expected, and nothing alerts on it.
+502 while the lab is off — expected. Their host-native relays are stopped by
+`demo-down` and restarted by `demo-up`; a relay left running with no NodePort
+Service behind it fork-loops the host (see the
+[relay README](../../../vps_oracle/host-native/npm-nodeport-relay/README.md)).
 
 **Never run `demo-down` while the two manifests are still in
 `k3s/argocd/apps/`**: `root` recreates the Application within seconds.

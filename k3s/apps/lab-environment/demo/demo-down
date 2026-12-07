@@ -13,6 +13,17 @@
 
 [ "${1:-}" = "--yes" ] && [ $# -eq 1 ] || die "usage: demo-down --yes"
 
+# Stop the lab's host-native NodePort relays before the Services disappear.
+# With nothing for Cilium's socket-LB to rewrite a relay's 127.0.0.1 leg to,
+# it reaches the relay's own wildcard listener and forks in a loop
+# (2026-12-07). demo-up starts them again once the Services exist.
+for p in 30092 30094 30095 30097; do
+  if systemctl is-active --quiet "nodeport-relay@$p.service"; then
+    sudo -n systemctl stop "nodeport-relay@$p.service" \
+      || die "cannot stop nodeport-relay@$p.service — run: sudo systemctl stop nodeport-relay@$p.service"
+  fi
+done
+
 kubectl delete -f "$DEMO_DIR/lab-lanes-appset.yaml" --ignore-not-found --timeout=120s
 kubectl delete -f "$DEMO_DIR/argocd-app.yaml" --ignore-not-found --timeout=120s
 
