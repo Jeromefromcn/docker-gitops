@@ -284,8 +284,9 @@ survives; `db-init` reseeds idempotently either way.
 
 The `*.lab.jerome.cloudns.asia` NPM hosts (api/consul/grafana/jaeger) return
 502 while the lab is off — expected. Their host-native relays are stopped by
-`demo-down` and restarted by `demo-up`; a relay left running with no NodePort
-Service behind it fork-loops the host (see the
+`demo-down` and restarted by `demo-up`; the relay's `range` guard means an
+instance left running with no Service behind it refuses loopback instead of
+fork-looping (see the
 [relay README](../../../vps_oracle/host-native/npm-nodeport-relay/README.md)).
 
 **Never run `demo-down` while the two manifests are still in

@@ -51,10 +51,10 @@ wait_for "the lab to be Synced/Healthy" lab_ready
 
 # The lab's four NodePorts are reached from Docker-bridge containers (NPM,
 # compose Prometheus/Grafana) through host-native relays. demo-down stops
-# them: with the lab's Services gone there is nothing for Cilium's socket-LB
-# to rewrite a relay's 127.0.0.1 leg to, so it reaches the relay's own
-# wildcard listener and forks in a loop (2026-12-07). The Services exist
-# again now, so bring the relays back.
+# them, and they stay stopped while the lab is off; start them now that the
+# Services exist again. (The relay's range guard already refuses loopback, so
+# this is lifecycle hygiene rather than loop prevention — see
+# vps_oracle/host-native/npm-nodeport-relay/.)
 for p in 30092 30094 30095 30097; do
   if ! systemctl is-active --quiet "nodeport-relay@$p.service"; then
     sudo -n systemctl start "nodeport-relay@$p.service" \

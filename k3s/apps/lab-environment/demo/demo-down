@@ -14,9 +14,9 @@
 [ "${1:-}" = "--yes" ] && [ $# -eq 1 ] || die "usage: demo-down --yes"
 
 # Stop the lab's host-native NodePort relays before the Services disappear.
-# With nothing for Cilium's socket-LB to rewrite a relay's 127.0.0.1 leg to,
-# it reaches the relay's own wildcard listener and forks in a loop
-# (2026-12-07). demo-up starts them again once the Services exist.
+# The relay's range guard already refuses its loopback self-connection, but
+# keeping the listeners tied to the lab lifecycle avoids an idle listener on
+# the port. demo-up starts them again once the Services exist.
 for p in 30092 30094 30095 30097; do
   if systemctl is-active --quiet "nodeport-relay@$p.service"; then
     sudo -n systemctl stop "nodeport-relay@$p.service" \
