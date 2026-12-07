@@ -72,15 +72,31 @@ are demo-only, and their relay instances follow the lab lifecycle:
 `k3s/apps/lab-environment/demo/demo-down` stops them, and `demo-up` starts
 them once the lab's Services exist again.
 
-**Never leave one of those four running while its NodePort Service is
-absent.** A relay's outbound leg is `connect(127.0.0.1:<port>)`, which only
-escapes the loopback stack because Cilium's socket-LB rewrites it to the
-backend Pod. With no Service there is no rewrite, so the connection reaches
-the relay's own `*:<port>` listener, forks, and repeats — a self-sustaining
-fork loop. On 2026-12-07, minutes after a lab teardown, `nodeport-relay@30094`
-and `@30097` burned ~2.9 of 4 cores and filled 26k ephemeral ports with
-TIME-WAIT. Stopping the relay is the immediate mitigation (`restart` only
-re-enters the loop).
+A relay's outbound leg is `connect(127.0.0.1:<port>)`, which only escapes the
+loopback stack because Cilium's socket-LB rewrites it to the backend Pod.
+With no Service there is no rewrite, so before 2026-12-07 that connection
+reached the relay's own `*:<port>` listener, forked, and repeated — a
+self-sustaining fork loop (on that day `nodeport-relay@30094` and `@30097`
+burned ~2.9 of 4 cores and filled 26k ephemeral ports with TIME-WAIT minutes
+after a lab teardown). The `range=[::ffff:172.19.0.0]/112` option now refuses
+the loopback leg — and any non-proxy source — before a child is forked, so
+that state is no longer dangerous. The lab instances are still tied to the
+lab lifecycle so an idle listener does not sit on the port.
+
+`TCP6-LISTEN` and the IPv4-mapped range are deliberate. An AF_INET bind to an
+active NodePort fails with `EADDRINUSE` — Cilium's socket-LB bind hook owns
+that address while the Service exists — so a `TCP4-LISTEN` (or
+`bind=10.0.0.95`) listener crash-loops. `TCP-LISTEN`/`TCP6-LISTEN` produce
+the AF_INET6 dual-stack socket the relay has always used, which the hook
+leaves alone. `range=[::ffff:172.19.0.0]/112` is the IPv4-mapped spelling of
+`172.19.0.0/16`, the docker `proxy` network and the only source the host
+firewall admits to NodePorts; IPv4 peers appear to this socket as
+`::ffff:a.b.c.d`, and loopback (`::ffff:127.0.0.1`) is refused at accept
+time.
+
+Do **not** "fix" the loop by binding to `10.0.0.95`: that is an AF_INET bind
+to the Service frontend and fails with `EADDRINUSE` whenever the Service
+exists, crash-looping every live relay.
 
 **When adding a new NPM proxy_host, compose Prometheus scrape job, or
 Grafana datasource that targets a k3s NodePort**, enable a new instance for

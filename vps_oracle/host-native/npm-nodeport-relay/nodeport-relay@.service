@@ -6,7 +6,16 @@ Wants=network-online.target
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/socat TCP-LISTEN:%i,fork,reuseaddr TCP:127.0.0.1:%i
+# TCP6-LISTEN (AF_INET6 dual-stack), never TCP4: Cilium's socket-LB bind hook
+# rejects an AF_INET bind to an active NodePort with EADDRINUSE (2026-12-07),
+# so an IPv4-only listener crash-loops the moment the Service exists.
+# `range` admits only the docker `proxy` network — the sole source the host
+# firewall lets reach NodePorts — spelled as IPv4-mapped IPv6
+# (::ffff:172.19.0.0/112 is 172.19.0.0/16). The relay's own outbound leg is
+# connect(127.0.0.1:%i); with no Service, Cilium's socket-LB has nothing to
+# rewrite it to, and without this filter it would land back on this listener
+# and fork-loop (2026-12-07). The range refuses it before a child is forked.
+ExecStart=/usr/bin/socat TCP6-LISTEN:%i,fork,reuseaddr,range=[::ffff:172.19.0.0]/112 TCP:127.0.0.1:%i
 Restart=on-failure
 RestartSec=2
 DynamicUser=yes
