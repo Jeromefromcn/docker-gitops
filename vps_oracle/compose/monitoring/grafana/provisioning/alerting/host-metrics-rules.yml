@@ -422,15 +422,23 @@ groups:
                     type: gt
                     params: [0.5]
 
+      # 2026-12-10: swap occupancy is sticky -- pages already swapped out
+      # stay there with swappiness=10 until the process exits or touches
+      # them again. An 8-day VS Code session left swap at 77.5% for a whole
+      # day; a 176 MB blip then held it above 80% for 10 minutes and paged
+      # critical at 16:22, while MemAvailable never dropped below 27% and
+      # si/so stayed at 0. Level alone is not pressure, so this rule now
+      # requires available memory to be genuinely tight too, like
+      # swap_warning above.
       - uid: swap_critical
         title: Swap Usage Critical
-        condition: B
+        condition: D
         for: 10m
         noDataState: OK
         labels:
           severity: critical
         annotations:
-          summary: "Swap usage above 80% for 10 minutes on {{ $labels.instance }}"
+          summary: "Swap usage above 80% while available memory below 10% for 10 minutes on {{ $labels.instance }}"
         data:
           - refId: A
             datasourceUid: prometheus
@@ -442,15 +450,30 @@ groups:
               instant: true
               expr: '100 * (1 - (node_memory_SwapFree_bytes{job="node_oracle"} / node_memory_SwapTotal_bytes{job="node_oracle"}))'
           - refId: B
-            datasourceUid: '__expr__'
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 300
+              to: 0
             model:
               refId: B
+              instant: true
+              expr: '100 * (node_memory_MemAvailable_bytes{job="node_oracle"} / node_memory_MemTotal_bytes{job="node_oracle"})'
+          - refId: C
+            datasourceUid: '__expr__'
+            model:
+              refId: C
+              type: math
+              expression: '$A > 80 && $B < 10'
+          - refId: D
+            datasourceUid: '__expr__'
+            model:
+              refId: D
               type: threshold
-              expression: A
+              expression: C
               conditions:
                 - evaluator:
                     type: gt
-                    params: [80]
+                    params: [0.5]
 
       - uid: swap_absent_critical
         title: Swap Absent
