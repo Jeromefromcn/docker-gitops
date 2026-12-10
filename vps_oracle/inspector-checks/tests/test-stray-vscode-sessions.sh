@@ -132,6 +132,53 @@ wait "$busy_victim" 2>/dev/null || true
 assert_true "an on-CPU process with an unresolved tool_use is not flagged as a dangling question" \
   "$(grep -q "test-session-busy.*dangling question" <<<"$output5" && echo false || echo true)"
 
+echo "== unresolved tool_use but a child process is running: in-flight tool call, not dangling =="
+# A claude process waiting on a tool's child (bash/docker/curl) is in state
+# S, exactly like one waiting at a permission prompt, and the transcript
+# also ends in an unresolved tool_use. The live child is the discriminator.
+bash -c 'sleep 300; :' &
+inflight_victim=$!
+sleep 0.5   # let bash fork its sleep child before the check reads /proc
+inflight_identity="$(capture_pid_identity "$inflight_victim")"
+inflight_starttime="${inflight_identity%%|*}"
+cat > "$sessions_dir/${inflight_victim}.json" <<EOF
+{"pid":${inflight_victim},"sessionId":"test-session-inflight","cwd":"${fake_cwd}","procStart":${inflight_starttime}}
+EOF
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_3","name":"Bash","input":{}}]}}' \
+  > "$transcript_dir/test-session-inflight.jsonl"
+output6="$(
+  INSPECTOR_DRY_RUN=1 \
+  INSPECTOR_CLAUDE_SESSIONS_DIR="$sessions_dir" \
+  INSPECTOR_CLAUDE_PROJECTS_DIR="$projects_dir" \
+  INSPECTOR_STUCK_SESSION_ALERT_SECONDS=999999 \
+  INSPECTOR_STUCK_SESSION_PENDING_SECONDS=0 \
+  "$SCRIPT_DIR/../checks/stray-vscode-sessions.sh"
+)"
+pkill -P "$inflight_victim" 2>/dev/null || true
+kill -KILL "$inflight_victim" 2>/dev/null || true
+wait "$inflight_victim" 2>/dev/null || true
+assert_true "a process with a live child is not flagged as a dangling question" \
+  "$(grep -q "test-session-inflight.*dangling question" <<<"$output6" && echo false || echo true)"
+
+echo "== unresolved tool_use, transcript just written: idle is transcript age, not process age =="
+# The pending bucket must measure time since the last transcript write. A
+# long-lived session that wrote its tool_use a moment ago is an in-flight
+# turn, not a dangling question -- even though the process itself is old.
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_4","name":"Bash","input":{}}]}}' \
+  > "$transcript_dir/test-session-1.jsonl"
+sleep 6               # ensure process age is past the 5s threshold below
+touch "$transcript_dir/test-session-1.jsonl"
+output7="$(
+  INSPECTOR_DRY_RUN=1 \
+  INSPECTOR_CLAUDE_SESSIONS_DIR="$sessions_dir" \
+  INSPECTOR_CLAUDE_PROJECTS_DIR="$projects_dir" \
+  INSPECTOR_STUCK_SESSION_ALERT_SECONDS=999999 \
+  INSPECTOR_STUCK_SESSION_PENDING_SECONDS=5 \
+  "$SCRIPT_DIR/../checks/stray-vscode-sessions.sh"
+)"
+assert_true "a freshly written transcript is not flagged as idle" \
+  "$(grep -q "test-session-1.*dangling question" <<<"$output7" && echo false || echo true)"
+
 kill -KILL "$victim" 2>/dev/null || true
 wait 2>/dev/null || true
 rm -rf "$fixture_dir"

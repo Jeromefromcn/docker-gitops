@@ -29,8 +29,13 @@
 #     (STUCK_SESSION_ALERT_SECONDS, aligned to the 24h grace time).
 # A process still on-CPU (state R) is doing real work regardless of
 # what the transcript's last line looks like, so it's never put in the
-# pending bucket -- avoids flagging an in-flight long tool call as a
-# dangling question.
+# pending bucket. State alone is not enough, though: while a tool runs,
+# claude waits in state S for its child (bash/docker/curl), which looks
+# identical to waiting at a permission prompt. The live child is the
+# discriminator, so the pending bucket also requires no descendants.
+# Its idle duration is the transcript's age, not the process's: a session
+# that wrote its tool_use a moment ago is an in-flight turn, however old
+# the process itself is.
 #
 # Not `set -e`: a single malformed session file or a transient /proc
 # read race must not abort the whole check and skip everything after
@@ -51,12 +56,27 @@ kill_verb() {
   [ "${INSPECTOR_DRY_RUN:-0}" = "1" ] && echo "would-kill" || echo "killed"
 }
 
+# Age of a file in seconds. Returns non-zero if it cannot be read, so the
+# caller can skip rather than compute an idle time from a bogus mtime.
+file_age_seconds() {
+  local ts
+  ts="$(stat -c %Y "$1" 2>/dev/null)" || return 1
+  echo $(( $(date +%s) - ts ))
+}
+
+# True when the process has at least one live descendant. During a tool
+# call claude is in state S waiting for that child, which is otherwise
+# indistinguishable from waiting at a permission prompt.
+has_live_descendants() {
+  [ "$(get_descendants "$1" | wc -l)" -gt 1 ]
+}
+
 # ---- part 1: per-session transcript check ----
 
 check_claude_sessions() {
   local session_file pid session_id cwd proc_start
   local identity current_starttime transcript last_type age kill_status
-  local last_line pending proc_state
+  local last_line pending proc_state idle_seconds
 
   [ -d "$CLAUDE_SESSIONS_DIR" ] || return 0
 
@@ -112,10 +132,11 @@ check_claude_sessions() {
       fi
       [ "$pending" = "true" ] && proc_state="$(proc_stat_fields "$pid" 2>/dev/null | awk '{print $1}')"
 
-      if [ "$pending" = "true" ] && [ "$proc_state" = "S" ]; then
-        if [ "$age" -ge "$STUCK_SESSION_PENDING_SECONDS" ]; then
+      if [ "$pending" = "true" ] && [ "$proc_state" = "S" ] && ! has_live_descendants "$pid"; then
+        idle_seconds="$(file_age_seconds "$transcript")" || idle_seconds=""
+        if [ -n "$idle_seconds" ] && [ "$idle_seconds" -ge "$STUCK_SESSION_PENDING_SECONDS" ]; then
           emit_result "alert" "flagged" "claude PID $pid" \
-            "session $session_id (cwd=$cwd) has an unanswered tool_use/permission prompt and has been idle $(human_duration "$age") -- likely a dangling question, not just a long task"
+            "session $session_id (cwd=$cwd) has an unanswered tool_use/permission prompt and has been idle $(human_duration "$idle_seconds") -- likely a dangling question, not just a long task"
         fi
       elif [ "$age" -ge "$STUCK_SESSION_ALERT_SECONDS" ]; then
         emit_result "alert" "flagged" "claude PID $pid" \
