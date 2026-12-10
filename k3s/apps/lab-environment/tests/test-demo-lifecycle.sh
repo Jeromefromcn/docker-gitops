@@ -95,6 +95,44 @@ exit 0
 EOF
 chmod +x "$WORK/bin/curl"
 
+# The relay units live on vps_oracle; the runner has no systemd. Keep the
+# test hermetic: track "unit:<port>" in $STATE so is-active reflects the
+# lifecycle demo-up/demo-down drive.
+cat > "$WORK/bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "$*" >> "$CALLS"
+case "$1" in
+  is-active)
+    shift; [ "${1:-}" = "--quiet" ] && shift
+    grep -qx "unit:${1}" "$STATE" && exit 0 || exit 3 ;;
+  start)
+    shift; echo "unit:${1}" >> "$STATE"; exit 0 ;;
+  stop)
+    shift
+    grep -vx "unit:${1}" "$STATE" > "$STATE.tmp" || true
+    mv "$STATE.tmp" "$STATE"; exit 0 ;;
+esac
+exit 0
+EOF
+chmod +x "$WORK/bin/systemctl"
+
+cat > "$WORK/bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+[ "${1:-}" = "-n" ] && shift
+exec "$@"
+EOF
+chmod +x "$WORK/bin/sudo"
+
+relays_started() { # every lab relay active
+  local p
+  for p in 30092 30094 30095 30097; do
+    grep -qx "unit:nodeport-relay@$p.service" "$STATE" || return 1
+  done
+}
+relays_stopped() {
+  ! grep -q '^unit:nodeport-relay@3009[2457]\.service$' "$STATE"
+}
+
 fails=0
 assert_true() {
   local desc="$1" cond="$2"
@@ -129,8 +167,11 @@ assert_true "no delete reached kubectl" \
 
 echo "== demo-down tears down in order =="
 run_case
+for p in 30092 30094 30095 30097; do echo "unit:nodeport-relay@$p.service" >> "$STATE"; done
 check "demo-down --yes succeeds" 0 "$DEMO/demo-down" --yes
 has "$WORK/out" "lab down"
+assert_true "demo-down stops the lab's four relays" \
+  "$(relays_stopped && echo true || echo false)"
 assert_true "appset, app, hook finalizer, namespace, PVs in that order" \
   "$(order_ok "$CALLS" \
       'delete -f .*lab-lanes-appset.yaml' \
@@ -170,6 +211,15 @@ export FAKE_PHASE=Bound
 check "demo-up succeeds with Bound lab PVs" 0 "$DEMO/demo-up"
 assert_true "no PV delete recorded for a Bound lab" \
   "$(grep -q 'delete pv' "$CALLS" && echo false || echo true)"
+assert_true "demo-up starts the lab's four relays" \
+  "$(relays_started && echo true || echo false)"
+
+echo "== demo-up leaves an already-running relay alone =="
+run_case
+for p in 30092 30094 30095 30097; do echo "unit:nodeport-relay@$p.service" >> "$STATE"; done
+check "demo-up succeeds with the relays already active" 0 "$DEMO/demo-up"
+assert_true "no relay was restarted" \
+  "$(grep -q '^systemctl start ' "$CALLS" && echo false || echo true)"
 
 echo "== demo-up seeds Consul KV from the lab repo =="
 run_case
