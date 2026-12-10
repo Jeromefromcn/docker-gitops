@@ -40,8 +40,8 @@ Every scenario is shown in these tools, so log in to each now:
 
 > As of 2026-12-07 these `*.lab.jerome.cloudns.asia` hosts forward to the
 > compose lab on vps-oracle2, not to this k3s demo. Before running a demo,
-> repoint them to `10.0.0.95:30092/30094/30095/30097` — see the
-> [relay README](../../vps_oracle/host-native/npm-nodeport-relay/README.md).
+> repoint them to `10.0.0.95:30092/30094/30095/30097` — see
+> `vps_oracle/host-native/npm-nodeport-relay/README.md`.
 
 Each page lists the exact views it needs under "Before you start".
 
