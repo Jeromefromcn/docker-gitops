@@ -1,10 +1,11 @@
 "use strict";
-// Patches the subagent routing bug in claude-code-router v3.0.20 and v3.1.1 minified server.js, at
-// container startup, before the gateway loads it. The patch lives here in git
+// Patches the subagent routing bug in claude-code-router minified server.js
+// (exact-match rules for v3.0.20, v3.1.1 and v3.1.6), at container startup,
+// before the gateway loads it. The patch lives here in git
 // and is re-applied by every node process ccr starts (loaded via NODE_OPTIONS
 // --require, same mechanism as sse-coalesce.cjs / export-model-routing.cjs), so
-// it survives a `docker compose up -d --build` image rebuild: even if the image
-// ships the pristine server.js, the first node process to boot re-patches it.
+// it survives a container recreate or image upgrade: even if the image ships
+// the pristine server.js, the first node process to boot re-patches it.
 //
 // ## The bug (see docs/incidents/2026-08-30-ccr-subagent-flash-routing.md)
 //
@@ -73,6 +74,22 @@ const NEW_M1E =
   'if(e.builtInClaudeCodeSubagent===!0)return!i;' +
   'return!i||!n||i.canonicalSelector.toLowerCase()!==n.canonicalSelector.toLowerCase()}';
 
+// v3.1.6 renamed m1e to Bze and renamed all its minified identifiers
+// (Ky->xE, Tv->QS, Rv->_S, o9->jne), while retaining the same unconditional
+// subagent branch. Keep this rule separate for the same reason as above —
+// never patch a mismatch.
+const OLD_BZE =
+  'function Bze(e,t,r,n){if(!xE(e,t,"claude-code"))return!0;' +
+  'if(e.builtInClaudeCodeSubagent===!0)return!1;' +
+  'let o=QS(e,t,"claude-code"),i=_S(o?.env?.[jne],t,r);' +
+  'return!i||!n||i.canonicalSelector.toLowerCase()!==n.canonicalSelector.toLowerCase()}';
+
+const NEW_BZE =
+  'function Bze(e,t,r,n){if(!xE(e,t,"claude-code"))return!0;' +
+  'let o=QS(e,t,"claude-code"),i=_S(o?.env?.[jne],t,r);' +
+  'if(e.builtInClaudeCodeSubagent===!0)return!i;' +
+  'return!i||!n||i.canonicalSelector.toLowerCase()!==n.canonicalSelector.toLowerCase()}';
+
 // Marker comment injected at the patch site, so we can tell "already patched"
 // apart from "upstream code drifted" cheaply.
 const MARKER = "/* ccr-subagent-routing-patch */";
@@ -97,7 +114,9 @@ function patchOnce() {
     ? [OLD_ZPE, NEW_ZPE]
     : src.includes(OLD_M1E)
       ? [OLD_M1E, NEW_M1E]
-      : null;
+      : src.includes(OLD_BZE)
+        ? [OLD_BZE, NEW_BZE]
+        : null;
 
   if (rule) {
     const [oldRule, newRule] = rule;
@@ -126,7 +145,7 @@ function patchOnce() {
       "[patch-subagent-routing] applied subagent routing fix to",
       SERVER_JS,
     );
-  } else if (src.includes(NEW_ZPE) || src.includes(NEW_M1E)) {
+  } else if (src.includes(NEW_ZPE) || src.includes(NEW_M1E) || src.includes(NEW_BZE)) {
     console.error(
       "[patch-subagent-routing] already patched, skipping",
     );
@@ -134,7 +153,7 @@ function patchOnce() {
     // Upstream code drifted (e.g. newer ccr version) — do NOT blindly patch.
     // This is a real signal for whoever upgrades ccr: re-check the ZPe logic.
     console.error(
-      "[patch-subagent-routing] WARNING: ZPe not found in expected form — " +
+      "[patch-subagent-routing] WARNING: ZPe/m1e/Bze not found in expected form — " +
         "ccr may have been upgraded; verify the subagent routing fix still applies.",
     );
   }

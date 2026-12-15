@@ -144,10 +144,29 @@ function scheduleWrite() {
   pendingWrite.unref();
 }
 
+function ensureOutDirWritableByServiceUser() {
+  // Since ccr v3.1.5 the container runs as uid 10001 (ccr) after the entrypoint
+  // chowns /data; this bind mount is outside /data, so on a fresh checkout the
+  // host directory is still ubuntu:ubuntu 755 and the service user cannot write
+  // routing.json. The entrypoint's bootstrap `node -e` commands run as root
+  // before dropping privileges and load this file via NODE_OPTIONS, so adjust
+  // the directory mode here once per container start.
+  if (typeof process.getuid !== "function" || process.getuid() !== 0) return;
+  try {
+    fs.chmodSync(OUT_DIR, 0o777);
+  } catch (err) {
+    console.error(
+      "[export-model-routing] could not chmod " + OUT_DIR + ":",
+      err.message,
+    );
+  }
+}
+
 function install() {
   if (globalThis.__ccrModelRoutingExportInstalled) return;
   globalThis.__ccrModelRoutingExportInstalled = true;
 
+  ensureOutDirWritableByServiceUser();
   writeRoutingFile();
 
   const dir = path.dirname(CONFIG_DB);
