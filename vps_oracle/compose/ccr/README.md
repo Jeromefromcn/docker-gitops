@@ -204,16 +204,15 @@ Run the unit tests with `node vps_oracle/compose/ccr/sanitize-tool-schema.test.c
 
 Two routes in:
 
-- **NPM reverse proxy**: `https://ccr.jerome.cloudns.asia` (this is the `CCR Admin` card on homepage), `access_list_id=1` (`self-only`: only allows the 3x-ui container IP `172.19.0.2` and the server's own public egress IP) blocks ordinary public visitors. Log in with the value of `CCR_WEB_AUTH_TOKEN` in `.env`.
-- **SSH tunnel** (the fallback path when not going through 3x-ui):
+- **NPM reverse proxy**: `https://ccr.jerome.cloudns.asia` (this is the `CCR Admin` card on homepage). The proxy host uses `access_list_id=2` (`self-only-and-auth`: IP allowlist plus NPM Basic Auth) and a **Custom Location** `/api/ccr/rpc` that forwards to `ccr:8080` with `proxy_set_header x-ccr-web-auth "<CCR_WEB_AUTH_TOKEN>";` in its advanced config. So after passing NPM Basic Auth the browser needs no `ccr_web_token` URL parameter at all — NPM injects the management token on the server side. The token is therefore stored in the NPM proxy host's advanced config (NPM database / generated nginx config), so rotating `CCR_WEB_AUTH_TOKEN` in `.env` also requires updating that Custom Location.
+- **SSH tunnel** (the fallback path when not going through 3x-ui; NPM is not in this path, so it still needs the token):
 
   ```bash
   ssh -L 3458:127.0.0.1:3458 <server>
-  # Then open http://127.0.0.1:3458 in a local browser and log in with the value of
-  # CCR_WEB_AUTH_TOKEN in .env
+  # Then open http://127.0.0.1:3458/?ccr_web_token=<CCR_WEB_AUTH_TOKEN from .env>
   ```
 
-> Since v3.1.4 the entrypoint no longer appends the management token to the `/` redirect (it used to hand the token to any unauthenticated client). Opening the admin URL now requires entering `CCR_WEB_AUTH_TOKEN` manually, or appending `?ccr_web_token=<token>` once. The web client stores the token in `sessionStorage` and then strips it from the URL, so a fresh tab/session needs the `?ccr_web_token=` URL again.
+> Since v3.1.4 the entrypoint no longer appends the management token to the `/` redirect (it used to hand the token to any unauthenticated client). Opening the admin URL outside NPM (SSH tunnel) requires appending `?ccr_web_token=<token>` once; the web client stores it in `sessionStorage` and strips it from the URL, so a fresh tab/session needs the URL again. Through NPM the token is injected by the Custom Location instead.
 >
 > Since v3.1.6 `/api/ccr/rpc` validates the browser Origin/Referer against `CCR_PUBLIC_BASE_URL` (loopback is always allowed for SSH tunnels), so compose sets it to `https://ccr.jerome.cloudns.asia`. If it is left at `http://127.0.0.1:3458`, the admin UI loads but every RPC returns 403 `CCR web request origin is not allowed`.
 
@@ -221,7 +220,7 @@ Two routes in:
 
 ## CCR's NPM reverse proxy (reproducible)
 
-Same standard setup as switchboard: attach to the `proxy` network, and NPM reverse-proxies via the container name `ccr:8080` (**not** the host ports 3456/3458 — NPM and ccr are both on the `proxy` network, using Docker's built-in DNS, so you use the container name + the container's internal port directly), access list=`self-only`, HTTPS uses a Let's Encrypt certificate obtained by NPM itself:
+Same standard setup as switchboard: attach to the `proxy` network, and NPM reverse-proxies via the container name `ccr:8080` (**not** the host ports 3456/3458 — NPM and ccr are both on the `proxy` network, using Docker's built-in DNS, so you use the container name + the container's internal port directly), access list=`self-only-and-auth`, HTTPS uses a Let's Encrypt certificate obtained by NPM itself. The Custom Location `/api/ccr/rpc` injects the management token header so the browser only needs NPM Basic Auth:
 
 ```bash
 cd ../npm && source .npm-automation.env
@@ -229,8 +228,8 @@ docker run --rm --network proxy curlimages/curl:latest sh -c "
 TOKEN=\$(curl -sS -X POST http://npm:81/api/tokens -H 'Content-Type: application/json' -d '{\"identity\":\"\$NPM_AUTOMATION_EMAIL\",\"secret\":\"\$NPM_AUTOMATION_PASSWORD\"}' | sed -n 's/.*\"token\":\"\([^\"]*\)\".*/\1/p')
 # 1. Create the certificate first
 curl -sS -X POST http://npm:81/api/nginx/certificates -H \"Authorization: Bearer \$TOKEN\" -H 'Content-Type: application/json' -d '{\"provider\":\"letsencrypt\",\"nice_name\":\"ccr.jerome.cloudns.asia\",\"domain_names\":[\"ccr.jerome.cloudns.asia\"],\"meta\":{\"letsencrypt_email\":\"jeromefromcn@gmail.com\",\"letsencrypt_agree\":true,\"dns_challenge\":false}}'
-# 2. Then create the proxy host (replace certificate_id with the id from the previous step; access_list_id=1 is self-only)
-curl -sS -X POST http://npm:81/api/nginx/proxy-hosts -H \"Authorization: Bearer \$TOKEN\" -H 'Content-Type: application/json' -d '{\"domain_names\":[\"ccr.jerome.cloudns.asia\"],\"forward_scheme\":\"http\",\"forward_host\":\"ccr\",\"forward_port\":8080,\"certificate_id\":<id>,\"ssl_forced\":true,\"http2_support\":true,\"block_exploits\":true,\"allow_websocket_upgrade\":true,\"access_list_id\":1,\"caching_enabled\":false,\"locations\":[],\"meta\":{\"letsencrypt_agree\":false,\"dns_challenge\":false}}'
+# 2. Then create the proxy host (replace certificate_id with the id from the previous step; replace <CCR_WEB_AUTH_TOKEN> with the value from ccr/.env; access_list_id=2 is self-only-and-auth)
+curl -sS -X POST http://npm:81/api/nginx/proxy-hosts -H \"Authorization: Bearer \$TOKEN\" -H 'Content-Type: application/json' -d '{\"domain_names\":[\"ccr.jerome.cloudns.asia\"],\"forward_scheme\":\"http\",\"forward_host\":\"ccr\",\"forward_port\":8080,\"certificate_id\":<id>,\"ssl_forced\":true,\"http2_support\":true,\"block_exploits\":true,\"allow_websocket_upgrade\":true,\"access_list_id\":2,\"caching_enabled\":false,\"locations\":[{\"path\":\"/api/ccr/rpc\",\"forward_scheme\":\"http\",\"forward_host\":\"ccr\",\"forward_port\":8080,\"advanced_config\":\"proxy_set_header x-ccr-web-auth \\\"<CCR_WEB_AUTH_TOKEN>\\\";\"}],\"meta\":{\"letsencrypt_agree\":false,\"dns_challenge\":false}}'
 "
 ```
 
