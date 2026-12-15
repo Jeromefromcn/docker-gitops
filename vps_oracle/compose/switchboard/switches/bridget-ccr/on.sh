@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import shlex
 
 PROFILE_ID = "bridget"
 ROUTING_PATH = "/model-routing/routing.json"
@@ -32,15 +33,15 @@ content = (
 # difference or a stale copy-paste; verify against actual CCR behavior before
 # relying on either wording.
 if routing.get("model"):
-    content += f"export ANTHROPIC_DEFAULT_MODEL={routing['model']}\n"
+    content += f"export ANTHROPIC_DEFAULT_MODEL={shlex.quote(routing['model'])}\n"
 if routing.get("fableModel"):
-    content += f"export ANTHROPIC_DEFAULT_FABLE_MODEL={routing['fableModel']}\n"
+    content += f"export ANTHROPIC_DEFAULT_FABLE_MODEL={shlex.quote(routing['fableModel'])}\n"
 if routing.get("opusModel"):
-    content += f"export ANTHROPIC_DEFAULT_OPUS_MODEL={routing['opusModel']}\n"
+    content += f"export ANTHROPIC_DEFAULT_OPUS_MODEL={shlex.quote(routing['opusModel'])}\n"
 if routing.get("sonnetModel"):
-    content += f"export ANTHROPIC_DEFAULT_SONNET_MODEL={routing['sonnetModel']}\n"
+    content += f"export ANTHROPIC_DEFAULT_SONNET_MODEL={shlex.quote(routing['sonnetModel'])}\n"
 if routing.get("haikuModel"):
-    content += f"export ANTHROPIC_DEFAULT_HAIKU_MODEL={routing['haikuModel']}\n"
+    content += f"export ANTHROPIC_DEFAULT_HAIKU_MODEL={shlex.quote(routing['haikuModel'])}\n"
 # Third-party models run against a 200k context window by default when cc CLI
 # doesn't recognize them; declaring 1M removes the limit.
 content += "export CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000\n"

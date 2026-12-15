@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shlex
 import sys
 import urllib.error
 import urllib.request
@@ -53,7 +54,7 @@ try:
             l for l in lines
             if not any(l.startswith(f"export {v}=") for v in TIER_VARS.values())
         ]
-        new_lines = kept + [f"export {v}={val}\n" for v, val in desired.items()]
+        new_lines = kept + [f"export {v}={shlex.quote(val)}\n" for v, val in desired.items()]
         # Constant-line fallback: every page-load self-heal also re-adds
         # MAX_CONTEXT_LINE.
         if MAX_CONTEXT_LINE not in new_lines:
