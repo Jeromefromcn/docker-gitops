@@ -30,6 +30,11 @@ globalThis.fetch = (input, init) => {
   return Promise.resolve({ ok: true });
 };
 
+process.env.CCR_PARAM_FILTERS = JSON.stringify({
+  "*|subq-savant-1.4-free": ["temperature"],
+  "api.other.test|other-model": ["top_p", "temperature"],
+});
+
 const M = require("./sanitize-tool-schema.cjs");
 process.stdout.write = realStdoutWrite;
 
@@ -167,9 +172,89 @@ function syntheticBody() {
   assert.strictEqual(lastInit, untouched, "a request that needs no rewrite must be forwarded as the same object");
   console.log("✓ 9  fetch wrapper：要改嘅改、唔使改嘅原物件通過");
 
-  // 10. stdout stayed clean
+  // 10. per-model parameter filter: exact model only, top-level only
+  const subq = JSON.stringify({
+    model: "subq-savant-1.4-free",
+    temperature: 0.7,
+    top_p: 0.9,
+    max_tokens: 128,
+    messages: [{ role: "user", content: "keep me", nested: { temperature: "keep" } }],
+  });
+  const subqFixed = M.rewriteJsonText(subq, { origin: "https://opencode.ai/zen/go/v1/chat/completions" });
+  assert.ok(subqFixed !== null, "subq model temperature must be removed");
+  const subqDoc = JSON.parse(subqFixed);
+  assert.strictEqual("temperature" in subqDoc, false);
+  assert.strictEqual(subqDoc.top_p, 0.9, "parameters not listed in the rule stay untouched");
+  assert.strictEqual(subqDoc.messages[0].content, "keep me");
+  assert.strictEqual(subqDoc.messages[0].nested.temperature, "keep", "only top-level fields are removed");
+  assert.strictEqual(
+    M.rewriteJsonText(JSON.stringify({ model: "subq-savant-1.4-free-2", temperature: 0.7 }),
+      { origin: "https://opencode.ai/v1" }),
+    null,
+    "model matching is exact (not a prefix match)"
+  );
+  assert.strictEqual(
+    M.rewriteJsonText(JSON.stringify({ model: "other-model", temperature: 0.7 }),
+      { origin: "https://unrelated.test/v1" }),
+    null,
+    "a model with no matching rule stays untouched"
+  );
+  console.log("✓ 10 參數過濾：只針對指定 model，只刪 top-level listed 欄位，其他 model 不變");
+
+  // 11. host scoping and globs separate providers that share a model id
+  const scoped = JSON.stringify({ model: "other-model", temperature: 0.5, top_p: 0.9 });
+  const scopedFixed = M.rewriteJsonText(scoped, { origin: "https://api.other.test/v1/chat/completions" });
+  assert.ok(scopedFixed !== null);
+  assert.strictEqual(JSON.parse(scopedFixed).temperature, undefined);
+  assert.strictEqual(JSON.parse(scopedFixed).top_p, undefined);
+  const globRules = M.parseParamFilterRules(JSON.stringify({
+    "*.example.test|glm-4.6*": ["temperature"],
+    "*|bad-model": ["model", "temperature"],
+  }));
+  assert.ok(M.globMatches("*.example.test", "api.example.test", true));
+  const badRule = globRules.find((r) => r.key === "*|bad-model");
+  assert.ok(badRule, "the rule keeps its non-protected parameters");
+  assert.deepStrictEqual(badRule.params, ["temperature"], "protected parameters are rejected");
+  const gd = { model: "glm-4.6-air", temperature: 1 };
+  assert.strictEqual(M.stripParamsForModel(gd, "api.example.test", globRules), 1);
+  assert.strictEqual(gd.temperature, undefined);
+  assert.strictEqual(M.stripParamsForModel({ model: "glm-4.6-air", temperature: 1 }, "elsewhere.test", globRules), 0);
+  console.log("✓ 11 規則支援 host 限定與 glob，並拒絕刪除 model/messages 等核心欄位");
+
+  // 12. streamed body with matched model filters correctly at every chunk size
+  const subqBody = JSON.stringify({
+    model: "subq-savant-1.4-free",
+    temperature: 0.3,
+    max_tokens: 64,
+    messages: [{ role: "user", content: "測試內容 — chunk boundary 測試" }],
+  });
+  const subqBytes = Buffer.from(subqBody, "utf8");
+  const expectedSubq = JSON.stringify({
+    model: "subq-savant-1.4-free",
+    max_tokens: 64,
+    messages: [{ role: "user", content: "測試內容 — chunk boundary 測試" }],
+  });
+  for (const size of [1, 3, 17, 4096]) {
+    const chunks = [];
+    for (let i = 0; i < subqBytes.length; i += size) chunks.push(subqBytes.subarray(i, i + size));
+    const got = await drain(M.rewriteStream(chunks, "test", { origin: "https://api.example.test/v1" }));
+    assert.strictEqual(got, expectedSubq, `parameter filter stream reassembly failed at chunk ${size}`);
+  }
+  console.log("✓ 12 參數過濾串流重組：各 chunk 大小結果一致，內容零損傷");
+
+  // 13. fetch wrapper strips the field and stale content-length for a matched model
+  const subqInit = {
+    body: subqBody,
+    headers: { "content-type": "application/json", "content-length": String(subqBytes.length) },
+  };
+  await globalThis.fetch("https://api.example.test/v1/chat/completions", subqInit);
+  assert.strictEqual(lastInit.body, expectedSubq);
+  assert.strictEqual("content-length" in lastInit.headers, false, "stale content-length must be dropped");
+  console.log("✓ 13 fetch wrapper：命中 model 時刪 temperature 並清掉過期 content-length");
+
+  // 14. stdout stayed clean
   assert.strictEqual(stdout, "", "module wrote to stdout: " + JSON.stringify(stdout));
-  console.log("✓ 10 stdout 乾淨（--require 腳本的硬性要求）");
+  console.log("✓ 14 stdout 乾淨（--require 腳本的硬性要求）");
 
   console.log("\nAll tests passed.");
 })().catch((e) => {

@@ -39,6 +39,25 @@
 // headers, since the body gets longer (3 -> 7 bytes per escaped `\0`) and any
 // length the caller computed would be stale — the same reasoning
 // sse-coalesce.cjs applies to the response side.
+//
+// Per-model request parameter filtering (CCR_PARAM_FILTERS):
+//
+// Some models reject a standard sampling parameter (for example an endpoint
+// that refuses `temperature`, like Anthropic's reasoning models). There is no
+// per-provider switch for that in CCR v3.1.x, so the same request hook also
+// drops configured top-level fields from the upstream request body:
+//
+//   CCR_PARAM_FILTERS='{"*|subq-savant-1.4-free": ["temperature"]}'
+//
+// The JSON object maps `<host-glob>|<model-glob>` to the field names to
+// delete. Matching happens on the final upstream request body: `model` is
+// the provider model id after CCR's routing/translation, and the host comes
+// from the undici dispatch origin (or the fetch URL). `*` wildcards are
+// supported on both sides; host matching is case-insensitive, model matching
+// is exact/case-sensitive. A rule only fires when both host and model match,
+// so a model id shared by two providers can be scoped to one host. Fields
+// are only removed from the top level of a JSON object body, and the bytes
+// are re-serialised only when a field was actually removed.
 
 // A pattern holding `\0` reaches us as wire JSON, where the backslash is
 // itself escaped: the bytes on the wire are `\\0`.
@@ -53,8 +72,23 @@ const BINARY_CONTENT_TYPE =
 
 const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
 
-const enabled = process.env.CCR_SCHEMA_SANITIZE !== "0";
+const schemaEnabled = process.env.CCR_SCHEMA_SANITIZE !== "0";
 const debug = process.env.CCR_SCHEMA_SANITIZE_DEBUG === "1";
+const paramDebug = process.env.CCR_PARAM_FILTER_DEBUG === "1";
+
+// Core request fields that a typo in CCR_PARAM_FILTERS must never delete.
+const PROTECTED_PARAMS = new Set([
+  "model",
+  "messages",
+  "input",
+  "system",
+  "instructions",
+  "tools",
+  "tool_choice",
+  "stream",
+  "max_tokens",
+  "max_output_tokens",
+]);
 
 function maxBytes() {
   const v = parseInt(process.env.CCR_SCHEMA_SANITIZE_MAX_BYTES, 10);
@@ -62,9 +96,114 @@ function maxBytes() {
 }
 
 let rewrites = 0;
+let paramStrips = 0;
 
 function note(msg) {
   console.error("[sanitize-tool-schema] " + msg);
+}
+
+// `*` is the only wildcard; everything else is matched literally (model ids
+// contain dots, which must not become regex wildcards).
+function globMatches(pattern, value, ignoreCase) {
+  if (pattern === "*") return true;
+  const escaped = pattern
+    .replace(/[|\\{}()[\]^$+?.]/g, "\\$&")
+    .replace(/\*/g, ".*");
+  return new RegExp("^" + escaped + "$", ignoreCase ? "i" : "").test(value);
+}
+
+function parseParamFilterRules(raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    note("ignoring CCR_PARAM_FILTERS (invalid JSON): " + ((e && e.message) || e));
+    return [];
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    note("ignoring CCR_PARAM_FILTERS (expected a JSON object)");
+    return [];
+  }
+  const rules = [];
+  for (const [key, value] of Object.entries(parsed)) {
+    const rawParams = Array.isArray(value) ? value : [value];
+    const params = [];
+    for (const rawParam of rawParams) {
+      if (typeof rawParam !== "string" || rawParam.trim() === "") continue;
+      const param = rawParam.trim();
+      if (PROTECTED_PARAMS.has(param)) {
+        note("ignoring protected parameter \"" + param + "\" in rule \"" + key + "\"");
+        continue;
+      }
+      if (!params.includes(param)) params.push(param);
+    }
+    if (params.length === 0) {
+      note("ignoring CCR_PARAM_FILTERS rule \"" + key + "\" (no usable parameters)");
+      continue;
+    }
+    const sep = key.indexOf("|");
+    const hostPattern = (sep >= 0 ? key.slice(0, sep) : "*").trim() || "*";
+    const modelPattern = (sep >= 0 ? key.slice(sep + 1) : key).trim();
+    if (!modelPattern) {
+      note("ignoring CCR_PARAM_FILTERS rule \"" + key + "\" (empty model pattern)");
+      continue;
+    }
+    rules.push({
+      key,
+      hostPattern: hostPattern.toLowerCase(),
+      modelPattern,
+      params,
+    });
+  }
+  return rules;
+}
+
+function hostFromOrigin(value) {
+  try {
+    let raw = value;
+    if (raw && typeof raw === "object") {
+      raw = typeof raw.url === "string"
+        ? raw.url
+        : typeof raw.href === "string"
+          ? raw.href
+          : "";
+    }
+    if (typeof raw !== "string" || raw === "") return "";
+    const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(raw)
+      ? raw
+      : "https://" + raw;
+    return new URL(withScheme).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function stripParamsForModel(doc, host, rules) {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return 0;
+  if (typeof doc.model !== "string" || doc.model === "") return 0;
+  let changed = 0;
+  for (const rule of rules || []) {
+    if (!globMatches(rule.hostPattern, host || "", true)) continue;
+    if (!globMatches(rule.modelPattern, doc.model, false)) continue;
+    for (const param of rule.params) {
+      if (!Object.prototype.hasOwnProperty.call(doc, param)) continue;
+      delete doc[param];
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
+const paramFilters = parseParamFilterRules(process.env.CCR_PARAM_FILTERS);
+
+function hasConfiguredParam(text) {
+  for (const rule of paramFilters) {
+    for (const param of rule.params) {
+      if (text.indexOf("\"" + param + "\"") !== -1) return true;
+    }
+  }
+  return false;
 }
 
 // Rewrite every `pattern` inside a JSON Schema subtree, in place.
@@ -106,18 +245,33 @@ function fixRequestDocument(doc) {
 }
 
 // Returns the rewritten body text, or null when nothing needed changing.
-function rewriteJsonText(text) {
-  if (typeof text !== "string" || text.indexOf(WIRE_MARKER) === -1) return null;
+// context.origin is the upstream URL/origin (used only for parameter rules).
+function rewriteJsonText(text, context) {
+  if (typeof text !== "string") return null;
+  const schemaCandidate = schemaEnabled && text.indexOf(WIRE_MARKER) !== -1;
+  const paramCandidate = paramFilters.length > 0 && hasConfiguredParam(text);
+  if (!schemaCandidate && !paramCandidate) return null;
   let doc;
   try {
     doc = JSON.parse(text);
   } catch {
     return null; // not JSON, or not JSON we can round-trip: leave it alone
   }
-  const changed = fixRequestDocument(doc);
-  if (changed === 0) return null;
-  rewrites += changed;
-  note("rewrote " + changed + " pattern value(s) (total " + rewrites + ")");
+  const fixedPatterns = schemaCandidate ? fixRequestDocument(doc) : 0;
+  const host = hostFromOrigin(context && (context.origin || context.url));
+  const strippedParams = paramCandidate ? stripParamsForModel(doc, host, paramFilters) : 0;
+  if (fixedPatterns === 0 && strippedParams === 0) return null;
+  if (fixedPatterns > 0) {
+    rewrites += fixedPatterns;
+    note("rewrote " + fixedPatterns + " pattern value(s) (total " + rewrites + ")");
+  }
+  if (strippedParams > 0) {
+    paramStrips += strippedParams;
+    note(
+      "removed " + strippedParams + " parameter field(s) for model " + doc.model +
+      " (host " + (host || "?") + ", total " + paramStrips + ")"
+    );
+  }
   return JSON.stringify(doc);
 }
 
@@ -130,7 +284,7 @@ function toBuffer(chunk) {
 // Buffered rewrite of an async-iterable body: collect, parse, fix, re-emit.
 // Passes the body through chunk-by-chunk, untouched, as soon as anything
 // unexpected turns up (unknown chunk type, or more than the size cap).
-async function* rewriteStream(iterable, label) {
+async function* rewriteStream(iterable, label, context) {
   const collected = [];
   let total = 0;
   let passthrough = false;
@@ -162,8 +316,8 @@ async function* rewriteStream(iterable, label) {
   if (passthrough) return;
 
   const original = Buffer.concat(collected);
-  const fixed = rewriteJsonText(original.toString("utf8"));
-  if (debug) {
+  const fixed = rewriteJsonText(original.toString("utf8"), context);
+  if (debug || paramDebug) {
     note("stream done (" + label + "), " + original.length + " bytes, " +
       (fixed === null ? "unchanged" : "rewritten"));
   }
@@ -237,11 +391,11 @@ function stripStaleHeaders(headers) {
 
 // Rewrite a body of any shape we understand. Returns the replacement, or the
 // original when nothing needed changing (callers compare by identity).
-function rewriteBody(body, headers, label) {
+function rewriteBody(body, headers, label, context) {
   try {
-    if (typeof body === "string") return rewriteJsonText(body) ?? body;
+    if (typeof body === "string") return rewriteJsonText(body, context) ?? body;
     if (body instanceof Uint8Array) {
-      const fixed = rewriteJsonText(Buffer.from(body).toString("utf8"));
+      const fixed = rewriteJsonText(Buffer.from(body).toString("utf8"), context);
       return fixed === null ? body : Buffer.from(fixed, "utf8");
     }
     const iterable =
@@ -249,10 +403,10 @@ function rewriteBody(body, headers, label) {
       (typeof body[Symbol.asyncIterator] === "function" || typeof body[Symbol.iterator] === "function");
     if (iterable) {
       if (BINARY_CONTENT_TYPE.test(contentTypeOf(headers))) {
-        if (debug) note("binary content-type, body left untouched (" + label + ")");
+        if (debug || paramDebug) note("binary content-type, body left untouched (" + label + ")");
         return body;
       }
-      return rewriteStream(body, label);
+      return rewriteStream(body, label, context);
     }
     if (body !== undefined && body !== null && typeof body === "object" && debug) {
       note("body is a " + (body.constructor && body.constructor.name) + ", not inspected (" + label + ")");
@@ -267,9 +421,12 @@ let installed = false;
 function install() {
   if (installed) return { ok: true, already: true };
   installed = true;
-  if (!enabled) {
-    note("disabled (CCR_SCHEMA_SANITIZE=0)");
+  if (!schemaEnabled && paramFilters.length === 0) {
+    note("disabled (CCR_SCHEMA_SANITIZE=0, no CCR_PARAM_FILTERS)");
     return { ok: true, disabled: true };
+  }
+  if (paramFilters.length > 0) {
+    note("loaded " + paramFilters.length + " parameter filter rule(s)");
   }
 
   const wrapFetchFn = (label, fetchFn) => {
@@ -277,7 +434,8 @@ function install() {
     return function (input, init) {
       if (init && init.body !== undefined) {
         try {
-          const body = rewriteBody(init.body, init.headers, label);
+          const context = { origin: input };
+          const body = rewriteBody(init.body, init.headers, label, context);
           if (body !== init.body) {
             init = Object.assign({}, init, { body, headers: stripStaleHeaders(init.headers) });
           }
@@ -295,12 +453,13 @@ function install() {
     d.dispatch = function (opts, handlers) {
       try {
         if (opts && opts.body !== undefined) {
-          const body = rewriteBody(opts.body, opts.headers, label);
+          const context = { origin: opts.origin };
+          const body = rewriteBody(opts.body, opts.headers, label, context);
           if (body !== opts.body) {
             const patched = Object.assign({}, opts);
             patched.body = body;
             patched.headers = stripStaleHeaders(opts.headers);
-            if (debug) {
+            if (debug || paramDebug) {
               note("dispatch body replaced (" + label + "); headers were [" + headerNames(opts.headers) + "]");
             }
             return realDispatch.call(this, patched, handlers);
@@ -401,6 +560,10 @@ module.exports = {
   rewriteBody,
   rewriteStream,
   stripStaleHeaders,
+  parseParamFilterRules,
+  stripParamsForModel,
+  globMatches,
+  hostFromOrigin,
 };
 
 // Auto-install on load: the module is mounted into every node process in the
