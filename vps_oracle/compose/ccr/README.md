@@ -213,7 +213,9 @@ Two routes in:
   # CCR_WEB_AUTH_TOKEN in .env
   ```
 
-> Since v3.1.4 the entrypoint no longer appends the management token to the `/` redirect (it used to hand the token to any unauthenticated client). Opening the admin URL now requires entering `CCR_WEB_AUTH_TOKEN` manually, or appending `?ccr_web_token=<token>` once.
+> Since v3.1.4 the entrypoint no longer appends the management token to the `/` redirect (it used to hand the token to any unauthenticated client). Opening the admin URL now requires entering `CCR_WEB_AUTH_TOKEN` manually, or appending `?ccr_web_token=<token>` once. The web client stores the token in `sessionStorage` and then strips it from the URL, so a fresh tab/session needs the `?ccr_web_token=` URL again.
+>
+> Since v3.1.6 `/api/ccr/rpc` validates the browser Origin/Referer against `CCR_PUBLIC_BASE_URL` (loopback is always allowed for SSH tunnels), so compose sets it to `https://ccr.jerome.cloudns.asia`. If it is left at `http://127.0.0.1:3458`, the admin UI loads but every RPC returns 403 `CCR web request origin is not allowed`.
 
 > Before 2026-08-10 there was no separate NPM reverse proxy for the CCR admin panel: the in-container nginx:8080 served both `/v1/*` (the model gateway) and `/` (the admin panel) on one port, so reverse-proxying it would have also exposed the model gateway to the public domain. We later decided to wire it up anyway — using `self-only` to block ordinary public visitors the same way as the repo's other admin panels (npm itself, portainer, grafana...); all that's exposed is the mere existence of the domain, not unrestricted access.
 

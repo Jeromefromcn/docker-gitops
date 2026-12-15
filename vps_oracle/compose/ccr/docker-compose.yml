@@ -18,7 +18,12 @@ services:
       - .env   # needs CCR_WEB_AUTH_TOKEN (the admin panel / RPC password) and ZHIPU_API_KEY (the Zhipu key), see .env.example
     environment:
       TZ: "Asia/Hong_Kong"
-      CCR_PUBLIC_BASE_URL: "http://127.0.0.1:3458"
+      # Browser-facing URL of the admin panel/gateway. v3.1.6 validates the
+      # Origin/Referer of /api/ccr/rpc against this value (plus loopback, so the
+      # SSH-tunnel path still works); leaving it at 127.0.0.1:3458 makes requests
+      # from https://ccr.jerome.cloudns.asia fail with 403 "CCR web request
+      # origin is not allowed". Also synced into config.sqlite's routerEndpoint.
+      CCR_PUBLIC_BASE_URL: "https://ccr.jerome.cloudns.asia"
       # Load the SSE delta coalescing middleware into every node process in the
       # container (core server, gateway child, etc.) (/data is a persistent volume).
       # Upstreams like Zhipu emit SSE deltas at token granularity; forwarding them
