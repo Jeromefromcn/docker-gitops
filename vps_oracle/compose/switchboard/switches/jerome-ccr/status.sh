@@ -13,6 +13,7 @@ PROFILE_ID = "default-claude-code"
 ROUTING_PATH = "/model-routing/routing.json"
 TIER_VARS = {
     "model": "ANTHROPIC_DEFAULT_MODEL",
+    "fableModel": "ANTHROPIC_DEFAULT_FABLE_MODEL",
     "opusModel": "ANTHROPIC_DEFAULT_OPUS_MODEL",
     "sonnetModel": "ANTHROPIC_DEFAULT_SONNET_MODEL",
     "haikuModel": "ANTHROPIC_DEFAULT_HAIKU_MODEL",

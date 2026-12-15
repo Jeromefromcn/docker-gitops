@@ -30,7 +30,7 @@ content = (
 # claude CLI's /model default land on it; otherwise the CLI can't find the
 # variable and falls back to cc's built-in default (the 1M tier), which ccr
 # then re-maps by the model tier to pro — that was the root cause of
-# "showing pro by default". Same mechanism as the three tier variables below:
+# "showing pro by default". Same mechanism as the four tier variables below:
 # ccr only exports strings; switchboard is responsible for mapping them onto
 # the CLI process environment.
 # NOTE: bridget-ccr/on.sh and evidence-ccr/on.sh describe this same fallback
@@ -39,6 +39,8 @@ content = (
 # CCR behavior before relying on either wording.
 if routing.get("model"):
     content += f"export ANTHROPIC_DEFAULT_MODEL={routing['model']}\n"
+if routing.get("fableModel"):
+    content += f"export ANTHROPIC_DEFAULT_FABLE_MODEL={routing['fableModel']}\n"
 if routing.get("opusModel"):
     content += f"export ANTHROPIC_DEFAULT_OPUS_MODEL={routing['opusModel']}\n"
 if routing.get("sonnetModel"):
