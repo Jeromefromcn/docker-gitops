@@ -1,16 +1,16 @@
 "use strict";
 // Exports a *safe* projection of ccr's claude-code profiles (just the model
-// routing strings: model/opusModel/sonnetModel/haikuModel) to a plain JSON
+// routing strings: model/fableModel/opusModel/sonnetModel/haikuModel) to a plain JSON
 // file outside the sensitive ccr-data volume, so other containers (switchboard)
 // can read per-group model-tier config without ever touching config.sqlite —
 // that file also holds every provider's raw API key and the admin panel
 // token, and its directory is 700 root:root by design. Nothing containing a
 // key ever leaves this process.
 //
-// Why this exists: Claude Code's opus/sonnet/haiku tier switching only works
-// if ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL are present in the CLI's own
-// environment *before* it starts — ccr's gateway does not infer tier from the
-// literal "model" string in an incoming request. See
+// Why this exists: Claude Code's fable/opus/sonnet/haiku tier switching only
+// works if ANTHROPIC_DEFAULT_{FABLE,OPUS,SONNET,HAIKU}_MODEL are present in
+// the CLI's own environment *before* it starts — ccr's gateway does not infer
+// tier from the literal "model" string in an incoming request. See
 // docs/misc/2026-08-20-ccr-third-party-model-compat-lessons.md.
 //
 // Regenerates on every config.sqlite change (fs.watch, debounced) plus a 30s
@@ -58,6 +58,7 @@ function readClaudeCodeProfiles() {
       if (p.agent !== "claude-code" || !p.id) continue;
       out[p.id] = {
         model: p.model || "",
+        fableModel: p.fableModel || "",
         opusModel: p.opusModel || "",
         sonnetModel: p.sonnetModel || "",
         haikuModel: p.haikuModel || "",
