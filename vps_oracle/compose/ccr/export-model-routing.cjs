@@ -31,13 +31,28 @@
 // one poller per node process (plus fs.watch echoes) that hit switchboard's
 // /refresh ~6 times every 30s — each one spawning a status.sh per switch —
 // for a file whose content never changed.
+//
+// A ccr config save restarts the gateway ~500ms later, which is exactly when
+// the debounced watcher in the outgoing process writes routing.json and fires
+// its fire-and-forget notify — the process is often killed before that POST
+// lands, and the replacement process used to see identical content and stay
+// silent, so the change never reached the groups' .env files. To close that
+// race without notifying on every process start (the container healthcheck is
+// a short-lived `node -e` that loads these hooks every 30s), successful
+// notifications are recorded in a `.notified-hash` sidecar next to
+// routing.json. Every write, process startup and 30s poll compares
+// routing.json's sha256 against that sidecar and notifies whenever they
+// differ, so a lost notify is retried by the next process/poll and normal
+// runs stay silent.
 
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const CONFIG_DB = "/data/.claude-code-router/config.sqlite";
 const OUT_DIR = "/model-routing";
 const OUT_FILE = path.join(OUT_DIR, "routing.json");
+const NOTIFIED_HASH_FILE = path.join(OUT_DIR, ".notified-hash");
 const DEBOUNCE_MS = 500;
 const SAFETY_POLL_MS = 30000;
 const SWITCHBOARD_REFRESH_URL = "http://switchboard:8091/refresh";
@@ -79,7 +94,7 @@ function writeRoutingFile() {
       "[export-model-routing] failed to read config.sqlite:",
       err.message,
     );
-    return;
+    return false;
   }
   const body = `${JSON.stringify(data, null, 2)}\n`;
   let current = null;
@@ -88,7 +103,7 @@ function writeRoutingFile() {
   } catch {
     // missing/unreadable: fall through and (re)write it
   }
-  if (current === body) return;
+  if (current === body) return false;
   try {
     fs.mkdirSync(OUT_DIR, { recursive: true, mode: 0o755 });
     // Every node process ccr starts runs this same script (loaded via
@@ -112,27 +127,59 @@ function writeRoutingFile() {
     console.error(
       `[export-model-routing] wrote ${OUT_FILE} (${Object.keys(data).length} profiles)`,
     );
-    notifySwitchboard();
+    notifyIfUnnotified();
+    return true;
   } catch (err) {
     console.error(
       "[export-model-routing] failed to write routing.json:",
       err.message,
     );
+    return false;
   }
 }
 
-function notifySwitchboard() {
-  fetch(SWITCHBOARD_REFRESH_URL, {
-    method: "POST",
-    signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
-  }).catch((err) => {
+function hashRoutingFile() {
+  try {
+    return crypto.createHash("sha256").update(fs.readFileSync(OUT_FILE)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+async function notifyIfUnnotified() {
+  const hash = hashRoutingFile();
+  if (!hash) return;
+  let notified = null;
+  try {
+    notified = fs.readFileSync(NOTIFIED_HASH_FILE, "utf8").trim();
+  } catch {
+    // never notified successfully: fall through and notify
+  }
+  if (notified === hash) return;
+  try {
+    const response = await fetch(SWITCHBOARD_REFRESH_URL, {
+      method: "POST",
+      signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.error(
+        `[export-model-routing] switchboard notify returned HTTP ${response.status} (non-fatal)`,
+      );
+      return;
+    }
+    const tmp = `${NOTIFIED_HASH_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${hash}\n`, { mode: 0o644 });
+    fs.renameSync(tmp, NOTIFIED_HASH_FILE);
+    fs.chmodSync(NOTIFIED_HASH_FILE, 0o644);
+  } catch (err) {
     // Best-effort only — see the header comment for why this is fine to
-    // ignore (switchboard's own page-load self-heal is the backstop).
+    // ignore (switchboard's own page-load self-heal is the backstop, and the
+    // next write/startup/poll retries while the hash still differs).
     console.error(
       "[export-model-routing] switchboard notify failed (non-fatal):",
       err.message,
     );
-  });
+  }
 }
 
 let pendingWrite = null;
@@ -168,7 +215,11 @@ function install() {
   globalThis.__ccrModelRoutingExportInstalled = true;
 
   ensureOutDirWritableByServiceUser();
-  writeRoutingFile();
+  // If this process rewrote the file it already called notifyIfUnnotified();
+  // otherwise check here so a change whose predecessor was killed mid-notify
+  // (see the header comment) still propagates. No-op when the hash sidecar
+  // matches, so short-lived `node -e` processes stay quiet.
+  if (!writeRoutingFile()) notifyIfUnnotified();
 
   const dir = path.dirname(CONFIG_DB);
   const base = path.basename(CONFIG_DB);
@@ -190,7 +241,9 @@ function install() {
   } catch (err) {
     console.error("[export-model-routing] fs.watch unavailable:", err.message);
   }
-  setInterval(writeRoutingFile, SAFETY_POLL_MS).unref();
+  setInterval(() => {
+    if (!writeRoutingFile()) notifyIfUnnotified();
+  }, SAFETY_POLL_MS).unref();
 
   console.error(
     `[export-model-routing] watching ${dir} for ${base} changes (+${SAFETY_POLL_MS / 1000}s safety poll)`,

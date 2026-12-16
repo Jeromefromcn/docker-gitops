@@ -3,3 +3,4 @@
 # so `docker compose up` always has a bind-mount source that already exists.
 *.json
 *.tmp
+.notified-hash
