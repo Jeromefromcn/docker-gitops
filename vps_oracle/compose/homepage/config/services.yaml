@@ -60,6 +60,11 @@
         href: https://ccr.jerome.cloudns.asia
         description: Claude Code Router gateway & admin panel
 
+    - Claude Session Bridge:
+        icon: si-anthropic
+        href: https://csb.jerome.cloudns.asia
+        description: Claude Code session daemon & mobile web UI
+
     - Argo CD:
         icon: argo-cd.png
         href: https://argocd.jerome.cloudns.asia
