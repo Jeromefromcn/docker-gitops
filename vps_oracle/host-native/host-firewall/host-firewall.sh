@@ -34,6 +34,12 @@
 #     compose container) into this chain's default-REJECT.
 #   - DOCKER-USER drop: external iface → published 3001/9090/8080
 #     (Grafana/Prometheus/Nginx must not be reachable from the internet)
+#   - npm (172.19.0.3) → claude-session-bridge daemon's web UI on port 3888:
+#     the daemon is host-native (not a container) and binds the docker `proxy`
+#     network's gateway (172.19.0.1) so NPM can reverse-proxy it; a packet from
+#     a `proxy`-network container to 172.19.0.1 has the host itself as its
+#     destination, so it hits this INPUT chain. See
+#     vps_oracle/host-native/claude-session-bridge/README.md.
 set -euo pipefail
 if [[ ${EUID:-$(id -u)} -ne 0 ]]; then echo "must run as root" >&2; exit 1; fi
 
@@ -56,6 +62,7 @@ ipt INPUT -s 10.42.0.0/16 -p tcp -m tcp --dport 6443 -j ACCEPT     # kube-apiser
 ipt INPUT -s 10.42.0.0/16 -p tcp -m tcp --dport 4244 -j ACCEPT     # cilium hubble-peer (pods)
 ipt INPUT -s 10.42.0.0/16 -p tcp -m tcp --dport 10250 -j ACCEPT    # kubelet metrics (pods)
 ipt INPUT -s 172.19.0.0/16 -p tcp -m tcp --dport 30000:32767 -j ACCEPT  # docker `proxy` net (NPM) → k3s NodePorts (2026-08-19)
+ipt INPUT -s 172.19.0.3/32 -p tcp -m tcp --dport 3888 -j ACCEPT    # npm → claude-session-bridge daemon web UI (172.19.0.1)
 iptables -A INPUT -j REJECT --reject-with icmp-host-prohibited
 
 # --- OCI InstanceServices (image default: instance metadata, iSCSI, NTP) ---

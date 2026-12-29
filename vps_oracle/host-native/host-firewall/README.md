@@ -45,6 +45,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now host-firewall.servic
 | `InstanceServices` chain + OUTPUT jump | OCI image default (metadata/iSCSI/NTP) |
 | `DOCKER-USER -i enp0s6 dports 3001,9090,8080 DROP` | hardening: Grafana/Prometheus/Nginx not reachable from the internet |
 | `172.19.0.0/16 → 30000:32767` | 2026-08-19: docker `proxy` net (NPM) → k3s NodePort range (see `docs/incidents/2026-08-19-npm-to-k3s-nodeport-outage.md`) |
+| `172.19.0.3/32 → 3888` | 2026-12-29: npm container → host-native `claude-session-bridge` daemon web UI, which binds the `proxy` gateway 172.19.0.1 (see `../claude-session-bridge/README.md`) |
 
 ## Verify
 
