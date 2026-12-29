@@ -27,6 +27,7 @@ docker-gitops/
 │   │   ├── inspector/             #   the inspection engine (systemd timer); owns no checks
 │   │   ├── host-firewall/         #   hand-written iptables rules
 │   │   ├── npm-nodeport-relay/    #   TCP relay so NPM reaches the k3s NodePort
+│   │   ├── claude-session-bridge/ #   systemd user unit + deploy config for the claude-session-bridge daemon
 │   ├── inspector-checks/          #   checks about vps_oracle (run by the engine above)
 │   ├── dotfiles/                  # host-local config, symlinked into the repo
 │   └── tofu/                      # OpenTofu brownfield adoption of the OCI network
@@ -61,6 +62,7 @@ Each subdirectory under `vps_oracle/host-native/` corresponds to a service that 
 | [`inspector/`](vps_oracle/host-native/inspector/README.md) | the inspection **engine** — host-native bash, triggered by a systemd timer daily at 09:00/21:00. It owns no checks: it globs every `<repo>/*/inspector-checks/` tree, runs them, and sends one English Telegram report per run grouped by instance. Checks detect and clean up stray VS Code/Claude session process trees, accumulated `.vscode-server` directories, docker leftovers, k3s problems and more; each tree's README lists its own. See the [design doc](docs/superpowers/specs/2026-08-15-vps-oracle-inspector-design.md) for the background (self-protection rules, auto/alert tiers) |
 | [`host-firewall/`](vps_oracle/host-native/host-firewall/README.md) | the single source of truth for the hand-written iptables rules, applied as a systemd oneshot at boot |
 | [`npm-nodeport-relay/`](vps_oracle/host-native/npm-nodeport-relay/README.md) | a TCP relay in the host netns that lets NPM (a docker container) reach the k3s NodePort that only the host can reach |
+| [`claude-session-bridge/`](vps_oracle/host-native/claude-session-bridge/README.md) | deployment for the [claude-session-bridge](https://github.com/Jeromefromcn/claude-session-bridge) daemon (source checked out separately at `~/jerome/claude-session-bridge`): systemd **user** unit wrapping the local Claude Code session daemon + its phone web UI, reverse-proxied by NPM at `csb.jerome.cloudns.asia`; the VS Code wrapper setting lives in `dotfiles/vscode/machine-settings.json` |
 
 ## k3s (cloud-native experiment platform, in progress)
 

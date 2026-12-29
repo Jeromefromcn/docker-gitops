@@ -1,0 +1,24 @@
+# systemd --user unit for the claude-session-bridge daemon.
+# Symlinked into ~/.config/systemd/user/ (see the README in the parent directory).
+[Unit]
+Description=claude-session-bridge daemon (vps_oracle)
+After=network.target
+
+[Service]
+Type=simple
+# The web server binds the docker `proxy` network's gateway address (172.19.0.1),
+# not 127.0.0.1, so the NPM container can reach it (NPM runs on that network).
+# After a reboot that address only exists once docker has restored the network;
+# wait for it, otherwise the daemon would start without a web server (a failed
+# web bind only logs web_start_failed).
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do /bin/ip -4 -o addr show | grep -q "172\.19\.0\.1/" && exit 0; sleep 1; done; exit 1'
+# Source: ~/jerome/claude-session-bridge (upstream repo, checked out separately).
+ExecStart=/usr/bin/node /home/ubuntu/jerome/claude-session-bridge/src/daemon/main.mjs --socket /home/ubuntu/.local/state/claude-session-bridge/daemon.sock --log /home/ubuntu/.local/state/claude-session-bridge/daemon.log --web-bind 172.19.0.1 --web-port 3888
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+# External Host name accepted by the daemon's Host allowlist (NPM forwards it).
+Environment=CSB_WEB_ALLOWED_HOSTS=csb.jerome.cloudns.asia
+
+[Install]
+WantedBy=default.target
