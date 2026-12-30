@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "gatewayUrl": "",
+  "model": "",
+  "apiFormat": "anthropic-messages",
+  "timeoutMs": 8000,
+  "fallback": "ask"
+}

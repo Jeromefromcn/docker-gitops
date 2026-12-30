@@ -32,7 +32,7 @@
       "Bash(docker cp *)",
       "Bash(wait)"
     ],
-    "defaultMode": "auto"
+    "defaultMode": "acceptEdits"
   },
   "hooks": {
     "Stop": [
@@ -64,6 +64,29 @@
           {
             "type": "command",
             "command": "/home/ubuntu/.claude/claude-code-notify/hooks/permission_request.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /home/ubuntu/jerome/claude-permission-classifier/src/hook.mjs",
+            "timeout": 15,
+            "statusMessage": "Classifying permission..."
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /home/ubuntu/jerome/claude-permission-classifier/src/hook.mjs",
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       }

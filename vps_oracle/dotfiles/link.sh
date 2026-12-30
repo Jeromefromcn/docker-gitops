@@ -26,6 +26,8 @@ PAIRS=(
   "$HOME/.claude/settings.json|claude/settings.json"
   "$HOME/.claude/.claude-code-notify-hooks.json|claude-code-notify/.claude-code-notify-hooks.json"
   "$HOME/.claude/claude-code-notify/config.env|claude-code-notify/config.env"
+  "$HOME/.claude/.claude-permission-classifier-hooks.json|claude-permission-classifier/.claude-permission-classifier-hooks.json"
+  "$HOME/.config/claude-permission-classifier/config.json|claude-permission-classifier/config.json"
   "$HOME/.bashrc|shell/.bashrc"
   "$HOME/.bash_aliases|shell/.bash_aliases"
   "$HOME/.profile|shell/.profile"

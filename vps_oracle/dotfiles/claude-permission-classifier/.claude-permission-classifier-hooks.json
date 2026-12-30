@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "command": "node /home/ubuntu/jerome/claude-permission-classifier/src/hook.mjs",
+  "settingsPath": "/home/ubuntu/.claude/settings.json",
+  "targetPath": "/home/ubuntu/jerome/docker-gitops/vps_oracle/dotfiles/claude/settings.json"
+}
