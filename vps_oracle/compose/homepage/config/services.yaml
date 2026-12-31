@@ -126,12 +126,6 @@
         href: https://job-search.jerome.cloudns.asia
         description: Read-only markdown viewer for the job-search repo
 
-- Dev:
-    - BOSS (dev):
-        icon: si-mariadb
-        href: https://boss.dev.jerome.cloudns.asia
-        description: Matchmaking operations system (dev)
-
 - Lab:
     - Consul:
         icon: consul.png
