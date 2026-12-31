@@ -1,5 +1,5 @@
 # Unified PostgreSQL instance for the user's own apps (one database per app,
-# each with its own role). 3rd-party services (dify, love-bird-boss, k3s
+# each with its own role). 3rd-party services (dify, k3s
 # lab-environment) keep their own Postgres and are deliberately NOT migrated
 # here — see README.md.
 #

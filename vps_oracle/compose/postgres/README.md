@@ -112,7 +112,7 @@ docker exec -i postgres psql -U postgres -d app_notes < /etc/postgres/backups/ap
 
 > Note: `pg_dumpall -g` exports **password hashes** (SCRAM), which restore usable login passwords but not plaintext. Plaintext passwords are kept separately in `.env` (gitignored) for authorizing new apps.
 
-- Backups of third-party PG instances (dify / love-bird-boss / lab-env) are **out of scope for this stack** and handled separately
+- Backups of third-party PG instances (dify / lab-env) are **out of scope for this stack** and handled separately
 
 ## Gotchas
 
